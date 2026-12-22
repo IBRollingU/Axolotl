@@ -1,0 +1,323 @@
+diff --git a/3rdparty/omnisette/src/adi_proxy.rs b/3rdparty/omnisette/src/adi_proxy.rs
+index 6a863a0..cec8205 100644
+--- a/3rdparty/omnisette/src/adi_proxy.rs
++++ b/3rdparty/omnisette/src/adi_proxy.rs
+@@ -190,7 +190,9 @@ impl dyn ADIProxy {
+ 
+         let http_client = ClientBuilder::new()
+             .http1_title_case_headers()
+-            .danger_accept_invalid_certs(true) // TODO: pin the apple certificate
++            .add_root_certificate(reqwest::Certificate::from_der(include_bytes!(
++                "../../../crates/plume_core/src/apple_root.der"
++            ))?) // Axolotl: check who we are talking to
+             .user_agent(AKD_USER_AGENT)
+             .default_headers(headers)
+             .build()?;
+diff --git a/3rdparty/omnisette/src/lib.rs b/3rdparty/omnisette/src/lib.rs
+index 651426a..c697204 100644
+--- a/3rdparty/omnisette/src/lib.rs
++++ b/3rdparty/omnisette/src/lib.rs
+@@ -73,13 +73,13 @@ pub enum AnisetteError {
+     Anyhow(#[from] anyhow::Error)
+ }
+ 
+-pub const DEFAULT_ANISETTE_URL: &str = "https://ani.f1sh.me/";
++pub const DEFAULT_ANISETTE_URL: &str = "https://sign-in-server.not-set.invalid";
+ 
+-pub const DEFAULT_ANISETTE_URL_V3: &str = "https://mac-ani.jkcoxson.com";
++pub const DEFAULT_ANISETTE_URL_V3: &str = "https://sign-in-server.not-set.invalid";
+ 
+ /// Server that still speaks the pre-ADIB `adi_pb` format.  Anisette data
+ /// provisioned by older versions can only be used against this server.
+-pub const LEGACY_ANISETTE_URL_V3: &str = "https://ani.sidestore.io";
++pub const LEGACY_ANISETTE_URL_V3: &str = "https://sign-in-server.not-set.invalid";
+ 
+ /// Directory (relative to `configuration_path`) holding per-account anisette
+ /// state, one subdirectory per Apple ID `adsid`.
+diff --git a/3rdparty/omnisette/src/remote_anisette_v3.rs b/3rdparty/omnisette/src/remote_anisette_v3.rs
+index 9815551..89c2132 100644
+--- a/3rdparty/omnisette/src/remote_anisette_v3.rs
++++ b/3rdparty/omnisette/src/remote_anisette_v3.rs
+@@ -414,7 +414,9 @@ fn make_reqwest() -> Result<Client, AnisetteError> {
+     Ok(ClientBuilder::new()
+         .http1_title_case_headers()
+         .connect_timeout(HTTP_CONNECT_TIMEOUT)
+-        .danger_accept_invalid_certs(true) // TODO: pin the apple certificate
++        .add_root_certificate(reqwest::Certificate::from_der(include_bytes!(
++                "../../../crates/plume_core/src/apple_root.der"
++            ))?) // Axolotl: check who we are talking to
+         .build()?)
+ }
+ 
+@@ -647,8 +649,11 @@ impl AnisetteClient {
+         }
+ 
+         loop {
++            // Axolotl: stop when the connection ends, instead of waiting forever.
+             let Some(Ok(data)) = connection.next().await else {
+-                continue;
++                return Err(AnisetteError::InvalidArgument(
++                    "anisette server closed the connection".to_string(),
++                ));
+             };
+             if data.is_text() {
+                 let txt = data.to_text().unwrap();
+@@ -742,10 +747,21 @@ impl AnisetteClient {
+                         struct EndProvisioning<'t> {
+                             ptm: &'t str,
+                             tk: &'t str,
++                            // Axolotl: Apple gives this number with each new ID. Without it the ID maker guesses.
++                            #[serde(
++                                rename = "X-Apple-I-MD-RINFO",
++                                skip_serializing_if = "Option::is_none"
++                            )]
++                            routing: Option<String>,
+                         }
+                         let end_provisioning = EndProvisioning {
+                             ptm: response.get("ptm").unwrap().as_string().unwrap(),
+                             tk: response.get("tk").unwrap().as_string().unwrap(),
++                            routing: response.get("X-Apple-I-MD-RINFO").and_then(|v| {
++                                v.as_string()
++                                    .map(str::to_string)
++                                    .or_else(|| v.as_unsigned_integer().map(|n| n.to_string()))
++                            }),
+                         };
+                         connection
+                             .send(Message::Text(
+@@ -896,6 +912,88 @@ impl RemoteAnisetteProviderV3 {
+     }
+ }
+ 
++/// Axolotl: about half of all newly made Mac IDs are refused by Apple for good, whatever account is used.
++/// It shows in the very first sign-in message, so an ID can be checked before anyone's account is involved.
++const MAX_UNUSABLE_IDS: usize = 10;
++
++/// True only when Apple clearly says this ID is unusable (-29004). It asks with a name that belongs to nobody
++/// and sends no password. Anything else, such as no internet, is left for the real sign-in to report.
++async fn refused_as_mismatch(headers: &HashMap<String, String>) -> bool {
++    let Some(client_info) = headers.get("X-Mme-Client-Info") else {
++        return false;
++    };
++    if client_info.contains("<Windows;") {
++        return false;
++    }
++    let mut cpd = Dictionary::new();
++    for (key, value) in headers {
++        if key != "X-Mme-Client-Info" {
++            cpd.insert(key.clone(), plist::Value::String(value.clone()));
++        }
++    }
++    for (key, value) in [
++        ("bootstrap", "true"),
++        ("icscrec", "true"),
++        ("loc", "en_GB"),
++        ("pbe", "false"),
++        ("prkgen", "true"),
++        ("svct", "iCloud"),
++    ] {
++        cpd.insert(key.to_string(), plist::Value::String(value.to_string()));
++    }
++    let mut public = vec![1u8];
++    while public.len() < 256 {
++        public.extend_from_slice(&rand::random::<[u8; 32]>());
++    }
++    public.truncate(256);
++    let nobody = format!("axolotl.{}@icloud.com", &Uuid::new_v4().simple().to_string()[..14]);
++
++    let mut request = Dictionary::new();
++    request.insert("A2k".to_string(), plist::Value::Data(public));
++    request.insert("cpd".to_string(), plist::Value::Dictionary(cpd));
++    request.insert("o".to_string(), plist::Value::String("init".to_string()));
++    request.insert(
++        "ps".to_string(),
++        plist::Value::Array(vec![
++            plist::Value::String("s2k".to_string()),
++            plist::Value::String("s2k_fo".to_string()),
++        ]),
++    );
++    request.insert("u".to_string(), plist::Value::String(nobody));
++    let mut version = Dictionary::new();
++    version.insert("Version".to_string(), plist::Value::String("1.0.1".to_string()));
++    let mut body = Dictionary::new();
++    body.insert("Header".to_string(), plist::Value::Dictionary(version));
++    body.insert("Request".to_string(), plist::Value::Dictionary(request));
++
++    let (Ok(client), Ok(body)) = (make_reqwest(), plist_to_string(&body)) else {
++        return false;
++    };
++    let answer = client
++        .post("https://gsa.apple.com/grandslam/GsService2")
++        .timeout(Duration::from_secs(30))
++        .header("Content-Type", "text/x-xml-plist")
++        .header("Accept", "*/*")
++        .header("X-MMe-Client-Info", client_info)
++        .header("User-Agent", "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0")
++        .body(body)
++        .send()
++        .await;
++    let Ok(answer) = answer else { return false };
++    let Ok(text) = answer.text().await else { return false };
++    let Ok(answer) = plist::Value::from_reader(Cursor::new(text.as_str())) else {
++        return false;
++    };
++    let code = answer
++        .as_dictionary()
++        .and_then(|d| d.get("Response"))
++        .and_then(|r| r.as_dictionary())
++        .map(|r| r.get("Status").and_then(|s| s.as_dictionary()).unwrap_or(r))
++        .and_then(|s| s.get("ec"))
++        .and_then(|c| c.as_signed_integer());
++    code == Some(-29004)
++}
++
+ #[async_trait]
+ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+     async fn get_anisette_headers(
+@@ -910,6 +1008,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+         // state that has no `adi_pb` yet.  Like isideload's three attempts,
+         // a rejected state is rebuilt, but an endless -45061 loop is not.
+         let mut provisioning_attempts = 0usize;
++        let mut unusable_ids = 0usize;
+         // Identity to keep when a refresh has to rebuild a rejected state.
+         let mut preserved_identity: Option<(String, String)> = None;
+ 
+@@ -959,7 +1058,23 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+             }
+ 
+             match self.get_headers_from_state().await {
+-                Ok(data) => return Ok(data.get_headers(self.serial.clone())),
++                Ok(data) => {
++                    let headers = data.get_headers(self.serial.clone());
++                    // Axolotl: before a sign-in, make sure Apple believes this ID, and make another if not.
++                    if self.login_mode && refused_as_mismatch(&headers).await {
++                        if unusable_ids >= MAX_UNUSABLE_IDS {
++                            return Err(AnisetteError::InvalidArgument(format!(
++                                "Apple refused {MAX_UNUSABLE_IDS} new computer IDs in a row (-29004)"
++                            )));
++                        }
++                        unusable_ids += 1;
++                        warn!("Apple refused this computer ID (-29004); making another ({unusable_ids})");
++                        preserved_identity = self.reset_state_for_reprovisioning();
++                        tokio::time::sleep(Duration::from_secs(2)).await;
++                        continue;
++                    }
++                    return Ok(headers);
++                }
+                 Err(error @ AnisetteError::AnisetteServerRejected(_)) => {
+                     // The server does not know this adi_pb (-45061).  A fresh
+                     // state with a new keychain identifier can be provisioned
+diff --git a/apps/plumesign/src/commands/anisette.rs b/apps/plumesign/src/commands/anisette.rs
+index 2241e7d..1be3fc9 100644
+--- a/apps/plumesign/src/commands/anisette.rs
++++ b/apps/plumesign/src/commands/anisette.rs
+@@ -74,6 +74,8 @@ pub fn build(email: &str, login: bool) -> plume_core::AnisetteConfiguration {
+         .set_configuration_path(get_data_path())
+         .set_account_id(email.to_string())
+         .set_anisette_url_v3(plume_store::anisette_paths::server::url(&get_data_path()))
++        // Axolotl: older-format state must not be sent to a public server either.
++        .set_legacy_server_url_v3(plume_store::anisette_paths::server::url(&get_data_path()))
+         .set_login_mode(login)
+ }
+ 
+diff --git a/crates/plume_core/src/auth/account/login.rs b/crates/plume_core/src/auth/account/login.rs
+index ed8de73..11cf569 100644
+--- a/crates/plume_core/src/auth/account/login.rs
++++ b/crates/plume_core/src/auth/account/login.rs
+@@ -205,7 +205,9 @@ impl Account {
+         gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+         gsa_headers.insert(
+             "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
++            HeaderValue::from_static(crate::auth::anisette_data::user_agent_for(
++                &anisette.get_header("x-mme-client-info")?,
++            )),
+         );
+         gsa_headers.insert(
+             "X-MMe-Client-Info",
+diff --git a/crates/plume_core/src/auth/account/token.rs b/crates/plume_core/src/auth/account/token.rs
+index cb5d22e..a393102 100644
+--- a/crates/plume_core/src/auth/account/token.rs
++++ b/crates/plume_core/src/auth/account/token.rs
+@@ -35,7 +35,9 @@ impl Account {
+         gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+         gsa_headers.insert(
+             "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
++            HeaderValue::from_static(crate::auth::anisette_data::user_agent_for(
++                &valid_anisette.get_header("x-mme-client-info")?,
++            )),
+         );
+         gsa_headers.insert(
+             "X-MMe-Client-Info",
+diff --git a/crates/plume_core/src/auth/anisette_data.rs b/crates/plume_core/src/auth/anisette_data.rs
+index 9a3365b..e91c287 100644
+--- a/crates/plume_core/src/auth/anisette_data.rs
++++ b/crates/plume_core/src/auth/anisette_data.rs
+@@ -19,7 +19,25 @@ use crate::Error;
+ 
+ const AUTHKIT_CLIENT_INFO: &str = "com.apple.AuthKit/1 (com.apple.akd/1.0)";
+ 
++// Axolotl: an ID made with Windows' own iTunes code has to say so. Relabelled as `com.apple.akd`,
++// Apple answers sign-in with a bare 403 before it looks at the account.
++fn is_windows(client_info: &str) -> bool {
++    client_info.contains("<Windows;")
++}
++
++/// The user agent that belongs with an identity.
++pub(crate) fn user_agent_for(client_info: &str) -> &'static str {
++    if is_windows(client_info) {
++        "akd/1.0 CFNetwork/808.1.4"
++    } else {
++        "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"
++    }
++}
++
+ pub(crate) fn normalize_client_info(client_info: &str) -> String {
++    if is_windows(client_info) {
++        return client_info.to_string();
++    }
+     match client_info.split('<').nth(3) {
+         Some(segment) => {
+             let component = segment.split('>').next().unwrap_or(segment);
+@@ -188,13 +206,13 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn provider_identity_is_rewritten_for_apple_requests() {
++    fn windows_identity_is_kept_for_apple_requests() {
+         let data = data_with_client_info(CLIENT_INFO_HEADER);
+         let headers = data.generate_headers(false, true, false);
+ 
+         assert_eq!(
+             headers.get("X-Mme-Client-Info").unwrap(),
+-            "<PC> <Windows;6.2(0,0);9200> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
++            CLIENT_INFO_HEADER
+         );
+     }
+ 
+diff --git a/crates/plume_utils/src/package.rs b/crates/plume_utils/src/package.rs
+index 7a49bf4..7a9070a 100644
+--- a/crates/plume_utils/src/package.rs
++++ b/crates/plume_utils/src/package.rs
+@@ -325,7 +325,9 @@ impl Package {
+         let zip_file_path = stage_dir.join("resigned.ipa");
+         let file = fs::File::create(&zip_file_path)?;
+         let mut zip = zip::ZipWriter::new(file);
+-        let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
++        let options = FileOptions::default()
++            .compression_method(zip::CompressionMethod::Deflated)
++            .compression_level(Some(3)); // Axolotl: much quicker to pack, and hardly bigger to send
+ 
+         fn add_dir_to_zip<F>(
+             zip: &mut zip::ZipWriter<fs::File>,
+@@ -397,7 +399,9 @@ impl Package {
+         let zip_file_path = self.stage_dir.join("resigned.ipa");
+         let file = fs::File::create(&zip_file_path)?;
+         let mut zip = zip::ZipWriter::new(file);
+-        let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
++        let options = FileOptions::default()
++            .compression_method(zip::CompressionMethod::Deflated)
++            .compression_level(Some(3)); // Axolotl: much quicker to pack, and hardly bigger to send
+ 
+         let payload_dir = self.stage_payload_dir;
+ 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Axolotl Desktop</string>
+<key>CFBundleDisplayName</key><string>Axolotl Desktop</string>
+<key>CFBundleIdentifier</key><string>com.axolotl.desktop</string>
+<key>CFBundleExecutable</key><string>AxolotlDesktop</string>
+<key>CFBundleIconFile</key><string>Axolotl</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>VERSION</string>
+<key>CFBundleVersion</key><string>VERSION</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>LSUIElement</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Axolotl finds your Apple TV on your home network and installs apps on it.</string>
+<key>NSBonjourServices</key><array><string>_remotepairing._tcp</string><string>_remotepairing-manual-pairing._tcp</string></array>
+</dict></plist>

@@ -1,0 +1,270 @@
+# Builds Axolotl for Windows and Mac and publishes both on this repo's Releases page.
+# It starts by itself when the number in helper/VERSION changes. It can also be run from the Actions tab.
+name: Axolotl
+run-name: "${{ github.event.head_commit.message || 'Axolotl' }}"
+on:
+  push:
+    branches: [main]
+    paths: [helper/VERSION]
+  workflow_dispatch:
+concurrency: { group: release }
+permissions:
+  contents: read
+env:
+  # The signing engine (MIT licence), pinned to one exact version so it can't change unnoticed.
+  ENGINE_REPO: https://github.com/bitxeno/PlumeImpactor
+  ENGINE_COMMIT: 45503a5a2dc1f6aefbe3eeff2904769283725237
+  # Makes the computer ID on each computer (GPL-2.0), and 7-Zip (LGPL) to open Apple's installer. Pinned too.
+  ID_REPO: https://github.com/fdkevin0/anisette-server-rs
+  ID_COMMIT: f79e7f43e3bdc27815588d760df126802adbd799
+  SEVEN: https://github.com/ip7z/7zip/releases/download/26.02
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "3" # built for speed rather than size: signing and packing big apps is quicker
+  # Your own sign-in server, from this repo's Settings, Secrets and variables, Actions, Variables.
+  SIGNIN_SERVER_URL: "${{ vars.SIGNIN_SERVER_URL }}"
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: helper } }
+    outputs: { version: "${{ steps.v.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - name: Check the version number
+        id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "helper-v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "::error::$VERSION is already out. Put a higher number in helper/VERSION."; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: go vet ./... && go test ./...
+
+  # Builds what makes the computer ID, on each kind of computer, then tries it for real.
+  id:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { name: windows, on: windows-2022 }
+          - { name: mac-arm64, on: macos-latest }
+          - { name: mac-x86_64, on: macos-15-intel }
+    runs-on: "${{ matrix.on }}"
+    env: { MACOSX_DEPLOYMENT_TARGET: "12.0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Use the one built last time, if nothing about it changed
+        id: kept
+        uses: actions/cache@v4
+        with: { path: "kept", key: "id-1-${{ matrix.name }}-${{ env.ID_COMMIT }}" }
+      - name: Get it
+        run: |
+          git init -q id-src && cd id-src
+          git -c core.autocrlf=false fetch -q --depth 1 "$ID_REPO" "$ID_COMMIT" && git -c core.autocrlf=false checkout -q FETCH_HEAD
+      - name: Build it
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: id-src
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static" LIBCLANG_PATH='C:\Program Files\LLVM\bin'; fi
+          cargo build --locked --release -p anisette-server
+          mkdir -p ../kept
+          if [ "$RUNNER_OS" = Windows ]; then cp target/release/anisette-server.exe ../kept/; else cp target/release/anisette-server ../kept/; fi
+      - name: Get 7-Zip
+        run: |
+          mkdir -p out && cp kept/* out/
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSL -o seven.exe "$SEVEN/7z2602-x64.exe"
+            echo "6745fa76dc2ea031596d8678f6f6b99c3c1b435b4164a63485adbbc7b8d82ef0  seven.exe" | sha256sum -c
+            7z e -y -oout seven.exe 7z.exe 7z.dll
+            cp out/* helper/engine/
+          else
+            curl -fsSL -o seven.tar.xz "$SEVEN/7z2602-mac.tar.xz"
+            echo "1cf6760579502f87e591ff5c73a005ec50b3e4d6f507e8b038382d563c3175b9  seven.tar.xz" | shasum -a 256 -c
+            tar -xf seven.tar.xz -C out 7zz
+          fi
+      - name: Try it with Apple's real file
+        env: { PYTHONIOENCODING: utf-8 }
+        working-directory: helper
+        run: |
+          pip install -q "websockets==15.0.1"
+          if [ "$RUNNER_OS" != Windows ]; then export AXOLOTL_TOOLS="$PWD/../out"; fi
+          go build -o ../try.exe .
+          ../try.exe --home "$RUNNER_TEMP/axolotl" --try-id -- python -u packaging/try-apple.py ../id-src/crates/anisette/apple-root-ca.pem
+      - name: Check that Apple signed the file
+        if: runner.os == 'macOS'
+        run: |
+          f="$RUNNER_TEMP/axolotl/id/CoreADI-26.x86_64"
+          codesign --verify --strict -R='anchor apple' "$f"
+          codesign -dvv "$f" 2>&1 | grep -E 'Identifier|Authority|Format'
+          echo "::notice title=The file is Apple's::Apple's own signature on it is valid."
+      - uses: actions/upload-artifact@v4
+        with: { name: "id-${{ matrix.name }}", path: out/, if-no-files-found: error }
+
+  windows:
+    needs: [check, id]
+    runs-on: ubuntu-24.04
+    env: { VERSION: "${{ needs.check.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - name: Use the one built last time, if nothing about it changed
+        id: kept
+        uses: actions/cache@v4
+        with: { path: "kept", key: "engine-2-windows-${{ env.ENGINE_COMMIT }}-${{ hashFiles('helper/patches/*') }}" }
+      - name: Get the signing engine
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          git init -q engine-src && cd engine-src
+          git fetch -q --depth 1 "$ENGINE_REPO" "$ENGINE_COMMIT" && git checkout -q FETCH_HEAD
+          git apply ../helper/patches/own-sign-in-server.patch
+      - name: Build the signing engine
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: engine-src
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q mingw-w64 nasm
+          rustup target add x86_64-pc-windows-gnu
+          cargo build --locked -p plumesign --release --target x86_64-pc-windows-gnu
+          mkdir -p ../kept && cp target/x86_64-pc-windows-gnu/release/plumesign.exe ../kept/
+      - uses: actions/download-artifact@v4
+        with: { name: id-windows, path: helper/engine }
+      - name: Build Axolotl
+        working-directory: helper
+        run: |
+          mkdir -p ../dist && cp ../kept/plumesign.exe engine/plumesign.exe
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$VERSION -X main.builtInServer=$SIGNIN_SERVER_URL -X main.updateRepo=$GITHUB_REPOSITORY" -o ../dist/Axolotl.exe .
+          cp THIRD-PARTY.md ../dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: engine-windows, path: kept/, if-no-files-found: error }
+
+  # Asks Apple to sign in a made-up account, to be sure Apple reads what this version sends.
+  signin:
+    needs: windows
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: app }
+      - uses: actions/download-artifact@v4
+        with: { name: engine-windows, path: engine }
+      - name: See whether Apple reads a sign-in
+        run: PYTHONIOENCODING=utf-8 python -u -c "import subprocess, sys; r = subprocess.run(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); print(r.stdout.decode('utf-8', 'replace')); sys.exit(r.returncode or (b'Apple read the request' not in r.stdout))" app/Axolotl.exe --home "$RUNNER_TEMP/axolotl" --try-id -- python -u helper/packaging/try-signin.py engine/plumesign.exe
+
+  mac:
+    needs: [check, id]
+    runs-on: macos-latest
+    env: { VERSION: "${{ needs.check.outputs.version }}", MACOSX_DEPLOYMENT_TARGET: "12.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - name: Use the one built last time, if nothing about it changed
+        id: kept
+        uses: actions/cache@v4
+        with: { path: "kept", key: "engine-2-mac-${{ env.ENGINE_COMMIT }}-${{ hashFiles('helper/patches/*') }}" }
+      - name: Get the signing engine
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          git init -q engine-src && cd engine-src
+          git fetch -q --depth 1 "$ENGINE_REPO" "$ENGINE_COMMIT" && git checkout -q FETCH_HEAD
+          git apply ../helper/patches/own-sign-in-server.patch
+      - name: Build the signing engine for both kinds of Mac
+        if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: engine-src
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked -p plumesign --release --target aarch64-apple-darwin
+          cargo build --locked -p plumesign --release --target x86_64-apple-darwin
+          mkdir -p ../kept && lipo -create -output ../kept/plumesign target/{aarch64,x86_64}-apple-darwin/release/plumesign
+      - uses: actions/download-artifact@v4
+        with: { pattern: "id-mac-*", path: id }
+      - name: Build Axolotl
+        working-directory: helper
+        run: |
+          for a in arm64 amd64; do GOOS=darwin GOARCH=$a CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.builtInServer=$SIGNIN_SERVER_URL -X main.updateRepo=$GITHUB_REPOSITORY" -o "axolotl-$a" .; done
+          app="Axolotl Desktop.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources" ../dist
+          lipo -create -output "$app/MacOS/AxolotlDesktop" axolotl-arm64 axolotl-amd64
+          for a in arm64 x86_64; do swiftc -O -target "$a-apple-macos12.0" -o "window-$a" packaging/window/main.swift; done
+          lipo -create -output "$app/MacOS/AxolotlWindow" window-arm64 window-x86_64
+          cp ../kept/plumesign "$app/Resources/plumesign"
+          lipo -create -output "$app/Resources/anisette-server" ../id/id-mac-arm64/anisette-server ../id/id-mac-x86_64/anisette-server
+          cp ../id/id-mac-arm64/7zz "$app/Resources/7zz"
+          chmod +x "$app/Resources/anisette-server" "$app/Resources/7zz"
+          cp packaging/Axolotl.icns "$app/Resources/"
+          cp THIRD-PARTY.md "$app/Resources/"
+          sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          for f in plumesign anisette-server 7zz; do codesign --force --sign - "$app/Resources/$f"; done
+          codesign --force --sign - "$app/MacOS/AxolotlWindow"
+          codesign --force --sign - "Axolotl Desktop.app"
+          codesign --verify --deep --strict "Axolotl Desktop.app"
+          ditto -c -k --keepParent "Axolotl Desktop.app" ../dist/Axolotl-Helper-Mac.zip
+      - name: Check that the window can be moved
+        timeout-minutes: 2
+        run: sleep 60 | AXOLOTL_URL="http://127.0.0.1:1/open?k=x" AXOLOTL_SHOW=1 AXOLOTL_TRY=1 "helper/Axolotl Desktop.app/Contents/MacOS/AxolotlWindow"
+      - name: Check that closing the window closes Axolotl
+        timeout-minutes: 3
+        run: |
+          app="$PWD/helper/Axolotl Desktop.app/Contents/MacOS/AxolotlDesktop"; h="$RUNNER_TEMP/try"
+          AXOLOTL_TRY=close "$app" --home "$h" & p=$!
+          for i in $(seq 1 60); do sleep 1; kill -0 $p 2>/dev/null || break; done
+          cat "$h/axolotl.log"
+          if kill -0 $p 2>/dev/null; then echo "::error::It is still running"; kill $p; exit 1; fi
+          wait $p; sleep 2
+          grep -q "closed with its window" "$h/axolotl.log"
+          if pgrep -fl "Axolotl Desktop.app"; then echo "::error::Something was left running"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/, if-no-files-found: error }
+
+  # Updates one version to the next on a real Windows computer, so a broken updater never gets released.
+  update:
+    needs: check
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Update Axolotl like a person would
+        working-directory: helper
+        run: |
+          pip install -q "pillow==11.3.0" "playwright==1.55.0"
+          for v in 0.0.1 0.0.2; do go build -ldflags "-H windowsgui -X main.version=$v -X main.githubAPI=http://127.0.0.1:6001 -X main.updateRepo=a/b" -o "../try-$v.exe" .; done
+          cd .. && PYTHONIOENCODING=utf-8 python -u helper/packaging/try-update.py try-0.0.1.exe try-0.0.2.exe
+          (cd helper && go build -ldflags "-H windowsgui -X main.version=0.0.2 -X main.windowArgs=--remote-debugging-port=9222" -o ../try-window.exe .)
+          PYTHONIOENCODING=utf-8 python -u helper/packaging/try-window.py try-window.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: shots/ }
+
+  publish:
+    needs: [check, windows, mac, update, signin]
+    if: github.ref == 'refs/heads/main' # a test run on another branch never releases anything
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: dist }
+      - name: Publish on the Releases page
+        env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ needs.check.outputs.version }}" }
+        run: |
+          curl -fsSL -o dist/anisette-server-rs-source.tar.gz "$ID_REPO/archive/$ID_COMMIT.tar.gz"
+          (cd dist && sha256sum Axolotl.exe Axolotl-Helper-Mac.zip | tee SHA256SUMS.txt)
+          gh release create "helper-v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Axolotl $VERSION" --notes "Windows: Axolotl.exe. Mac: Axolotl-Helper-Mac.zip."

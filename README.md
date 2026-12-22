@@ -1,0 +1,108 @@
+<p align="center">
+  <img src="docs/logo.png" width="128" alt="Axolotl logo">
+</p>
+
+<h1 align="center">Axolotl</h1>
+
+<p align="center">Sideload apps to your Apple TV, iPhone or iPad from Windows or Mac, and keep them signed.</p>
+
+<p align="center">
+  <a href="https://github.com/IBRollingU/Axolotl/releases/latest"><img src="https://img.shields.io/github/v/release/IBRollingU/Axolotl?label=version&color=CF2E68" alt="Latest version"></a>
+  <a href="https://github.com/IBRollingU/Axolotl/releases"><img src="https://img.shields.io/github/downloads/IBRollingU/Axolotl/total?color=4263E8" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Mac-555" alt="Runs on Windows and Mac">
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" width="720" alt="Axolotl showing apps installed on an Apple TV and an iPhone">
+</p>
+
+Apps you sign with a free Apple ID stop opening after 7 days. Axolotl signs your apps, installs them over your home network and renews them before the week is up. No jailbreak, no Xcode and no paid developer account.
+
+It's still early. Windows to Apple TV works. Signing in on a Mac and installing to an iPhone or iPad haven't been fully tested yet, so expect some bugs.
+
+## Features
+
+- Installs `.ipa` files on Apple TV over the network, and on iPhone and iPad by cable (Wi-Fi after the first time)
+- Renews apps when about 3 days are left
+- Drop in a file, paste a GitHub or AltStore source link, or pick something from the built-in library
+- Can run in the background if you want it to (off by default)
+- Finds its own updates
+- A few themes, including a Christmas one with snow
+
+## Install
+
+### Windows 10 / 11
+
+1. Download [Axolotl.exe](https://github.com/IBRollingU/Axolotl/releases/latest/download/Axolotl.exe) and open it.
+2. If you get "Windows protected your PC", click **More info**, then **Run anyway**.
+
+### Mac (macOS 12 or later)
+
+1. Download [Axolotl-Helper-Mac.zip](https://github.com/IBRollingU/Axolotl/releases/latest/download/Axolotl-Helper-Mac.zip) and unzip it.
+2. Drag Axolotl into Applications and open it.
+3. If macOS blocks it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+
+The warnings show up because the app isn't signed with a paid certificate.
+
+## Using it
+
+1. Sign in with your Apple ID and type the code Apple sends you. A spare Apple ID is a good idea.
+2. Add your device.
+   - **Apple TV:** open **Settings > Remotes and Devices > Remote App and Devices** and stay on that screen. Pick the TV in Axolotl and type the code it shows.
+   - **iPhone / iPad:** plug it in, unlock it and tap **Trust**. On Windows you also need Apple's free Apple Devices app open.
+3. Click **Add App** and choose your app. Apple TV apps and iPhone apps are separate files, so grab the right one.
+4. Open Axolotl every 3 days so it can renew your apps, or turn on **Run in the background** in Settings.
+
+## FAQ
+
+**Is this safe? Do you get my password?**
+
+We never see your password. It's only used to sign in to Apple from your own computer, and it isn't saved. There are no Axolotl accounts, ads or tracking. Your sign-in and app list are stored on your computer, in `%LOCALAPPDATA%\Axolotl` on Windows or `~/Library/Application Support/Axolotl Desktop` on Mac. Don't share that folder.
+
+The code is all here, and GitHub builds the downloads from it. If you want to check your download, compare it with `SHA256SUMS.txt` on the [release page](https://github.com/IBRollingU/Axolotl/releases/latest).
+
+**What does it connect to?**
+
+Apple, GitHub (updates and apps), AltStore's app list, and any links you add. The first time, it also downloads a 4 MB Apple file from sharebin.eu that's needed for signing in. It checks that file and won't use it if it's been changed. There's an optional setting to control Axolotl from a website, which is off unless you set it up.
+
+**How many apps can I install?**
+
+With a free Apple ID, 3 per device and 10 new ones a week. That's Apple's limit.
+
+**Can I use the same Apple ID on two computers?**
+
+Yes, but they don't sync. Stick to one computer per device.
+
+## Troubleshooting
+
+**The app closes right after I open it**
+
+It probably needs iCloud, which free Apple IDs can't use. Provenance 3.3.0 does this. Axolotl warns you before installing apps that ask for iCloud.
+
+**My app stopped opening after a week**
+
+It ran out. Turn the device on, open the app's page in Axolotl and click **Regenerate now**.
+
+**It can't find my Apple TV**
+
+Make sure both are on the same network and the TV is awake. VPNs can get in the way.
+
+**Sign-in fails**
+
+Don't keep trying, since Apple can lock your account. Update Axolotl first, then try once more.
+
+**Installing takes forever**
+
+Big apps are slow. Some are close to 1 GB and have to be downloaded, signed and sent to your device. Renewing is much faster.
+
+Something else? [Open an issue](https://github.com/IBRollingU/Axolotl/issues). Leave out your password, codes and anything from the Axolotl folder.
+
+## Disclaimer
+
+Axolotl isn't made by, approved by or connected to Apple. Apple TV, iPhone, iPad and Mac are Apple's trademarks.
+
+Use it at your own risk. Apple could change something that breaks it, or limit an Apple ID that's used for sideloading. Only install apps you trust and have the right to use. Axolotl doesn't host any apps and can't tell you if one is safe.
+
+## Credits
+
+Built on [PlumeImpactor](https://github.com/bitxeno/PlumeImpactor) and [anisette-server-rs](https://github.com/fdkevin0/anisette-server-rs). Full list and licences in [THIRD-PARTY.md](helper/THIRD-PARTY.md).
