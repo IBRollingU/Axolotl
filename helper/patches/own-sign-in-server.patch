@@ -35,10 +35,34 @@ index 651426a..c697204 100644
  /// Directory (relative to `configuration_path`) holding per-account anisette
  /// state, one subdirectory per Apple ID `adsid`.
 diff --git a/3rdparty/omnisette/src/remote_anisette_v3.rs b/3rdparty/omnisette/src/remote_anisette_v3.rs
-index 9815551..735f83a 100644
+index 9815551..2d7582e 100644
 --- a/3rdparty/omnisette/src/remote_anisette_v3.rs
 +++ b/3rdparty/omnisette/src/remote_anisette_v3.rs
-@@ -410,11 +410,23 @@ async fn send_with_retry(build: impl Fn() -> RequestBuilder) -> Result<Response,
+@@ -166,8 +166,15 @@ pub struct AnisetteState {
+     /// state files, which remain readable as `None`.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     email: Option<String>,
++    /// Axolotl: the serial number this ID was made with. Missing for older IDs, which keep the "0" they were made with.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    serial: Option<String>,
+ }
+ 
++/// Axolotl: the made-up serial number of the made-up Mac. Since December 2026 Apple refuses nearly every ID
++/// made without one (-29004). It's a placeholder that belongs to no real Mac.
++const MADE_UP_SERIAL: &str = "C02000000000";
++
+ impl Default for AnisetteState {
+     fn default() -> Self {
+         AnisetteState {
+@@ -176,6 +183,7 @@ impl Default for AnisetteState {
+             client_info: None,
+             user_agent: None,
+             email: None,
++            serial: None,
+         }
+     }
+ }
+@@ -410,11 +418,23 @@ async fn send_with_retry(build: impl Fn() -> RequestBuilder) -> Result<Response,
      Err(last_error.unwrap_or(AnisetteError::Misc))
  }
  
@@ -63,7 +87,15 @@ index 9815551..735f83a 100644
          .build()?)
  }
  
-@@ -647,8 +659,11 @@ impl AnisetteClient {
+@@ -501,6 +521,7 @@ impl AnisetteClient {
+             .header("X-Mme-Client-Info", client_info)
+             .header("User-Agent", user_agent)
+             .header("Content-Type", "text/x-xml-plist")
++            .header("X-Apple-I-SRL-NO", MADE_UP_SERIAL)
+             .header("X-Apple-I-MD-LU", encode_hex(&state.md_lu()))
+             .header("X-Mme-Device-Id", state.device_id())
+             .header("X-Apple-I-Client-Time", dt.format("%+").to_string())
+@@ -647,8 +668,11 @@ impl AnisetteClient {
          }
  
          loop {
@@ -76,7 +108,7 @@ index 9815551..735f83a 100644
              };
              if data.is_text() {
                  let txt = data.to_text().unwrap();
-@@ -742,10 +757,21 @@ impl AnisetteClient {
+@@ -742,10 +766,21 @@ impl AnisetteClient {
                          struct EndProvisioning<'t> {
                              ptm: &'t str,
                              tk: &'t str,
@@ -98,11 +130,19 @@ index 9815551..735f83a 100644
                          };
                          connection
                              .send(Message::Text(
-@@ -896,6 +922,88 @@ impl RemoteAnisetteProviderV3 {
+@@ -757,6 +792,7 @@ impl AnisetteClient {
+                         debug!("ProvisioningSuccess");
+                         state.adi_pb = Some(base64_decode(&adi_pb));
+                         state.set_identity(client_info.to_string(), user_agent.to_string());
++                        state.serial = Some(MADE_UP_SERIAL.to_string());
+                         connection.close(None).await?;
+                         break;
+                     }
+@@ -896,6 +932,89 @@ impl RemoteAnisetteProviderV3 {
      }
  }
  
-+/// Axolotl: about half of all newly made Mac IDs are refused by Apple for good, whatever account is used.
++/// Axolotl: some newly made Mac IDs are refused by Apple for good, whatever account is used.
 +/// It shows in the very first sign-in message, so an ID can be checked before anyone's account is involved.
 +const MAX_UNUSABLE_IDS: usize = 20;
 +
@@ -128,6 +168,7 @@ index 9815551..735f83a 100644
 +        ("pbe", "false"),
 +        ("prkgen", "true"),
 +        ("svct", "iCloud"),
++        ("capp", "Axolotl"),
 +    ] {
 +        cpd.insert(key.to_string(), plist::Value::String(value.to_string()));
 +    }
@@ -187,7 +228,7 @@ index 9815551..735f83a 100644
  #[async_trait]
  impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
      async fn get_anisette_headers(
-@@ -910,6 +1018,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -910,6 +1029,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
          // state that has no `adi_pb` yet.  Like isideload's three attempts,
          // a rejected state is rebuilt, but an endless -45061 loop is not.
          let mut provisioning_attempts = 0usize;
@@ -195,13 +236,14 @@ index 9815551..735f83a 100644
          // Identity to keep when a refresh has to rebuild a rejected state.
          let mut preserved_identity: Option<(String, String)> = None;
  
-@@ -959,7 +1068,23 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -959,7 +1079,24 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
              }
  
              match self.get_headers_from_state().await {
 -                Ok(data) => return Ok(data.get_headers(self.serial.clone())),
 +                Ok(data) => {
-+                    let headers = data.get_headers(self.serial.clone());
++                    let serial = self.state.as_ref().and_then(|s| s.serial.clone());
++                    let headers = data.get_headers(serial.unwrap_or_else(|| self.serial.clone()));
 +                    // Axolotl: before a sign-in, make sure Apple believes this ID, and make another if not.
 +                    if self.login_mode && refused_as_mismatch(&headers).await {
 +                        if unusable_ids >= MAX_UNUSABLE_IDS {
@@ -264,7 +306,7 @@ index cb5d22e..a393102 100644
          gsa_headers.insert(
              "X-MMe-Client-Info",
 diff --git a/crates/plume_core/src/auth/anisette_data.rs b/crates/plume_core/src/auth/anisette_data.rs
-index 9a3365b..e91c287 100644
+index 9a3365b..bab571d 100644
 --- a/crates/plume_core/src/auth/anisette_data.rs
 +++ b/crates/plume_core/src/auth/anisette_data.rs
 @@ -19,7 +19,25 @@ use crate::Error;
@@ -293,7 +335,15 @@ index 9a3365b..e91c287 100644
      match client_info.split('<').nth(3) {
          Some(segment) => {
              let component = segment.split('>').next().unwrap_or(segment);
-@@ -188,13 +206,13 @@ mod tests {
+@@ -141,6 +159,7 @@ impl AnisetteData {
+             headers.insert("pbe".to_owned(), "false".to_owned());
+             headers.insert("prkgen".to_owned(), "true".to_owned());
+             headers.insert("svct".to_owned(), "iCloud".to_owned());
++            headers.insert("capp".to_owned(), "Axolotl".to_owned()); // Apple wants to know which app is asking
+         }
+ 
+         headers
+@@ -188,13 +207,13 @@ mod tests {
      }
  
      #[test]

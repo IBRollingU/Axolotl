@@ -1,6 +1,6 @@
 """Used only by the GitHub build. Makes a throwaway computer ID the way Axolotl does and asks Apple's sign-in to
 start for an account that doesn't exist. No password is involved, not even a made-up one: this is the step before it.
-About half of all new IDs are refused for good (-29004), so, like the app, it makes another until Apple accepts one."""
+Some new IDs are refused for good (-29004), so, like the app, it makes another until Apple accepts one."""
 import base64, datetime, hashlib, json, os, plistlib, ssl, sys, time, urllib.error, urllib.request, uuid
 from websockets.sync.client import connect
 
@@ -13,6 +13,7 @@ tls.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
 
 # Since 25 December 2026 Apple turns away a sign-in that doesn't say which app is asking.
 NAMED = {"X-Apple-Client-App-Name": "Axolotl", "X-Apple-I-Client-Bundle-Id": "com.ibrollingu.axolotl"}
+SERIAL = "C02000000000"  # made up, like the rest of this Mac: IDs made without one are nearly all refused
 
 
 def post(path, body, head):
@@ -23,7 +24,7 @@ def post(path, body, head):
 def answer(info, agent):
     me = os.urandom(16)
     head = {"X-Mme-Client-Info": info, "User-Agent": agent, "Content-Type": "text/x-xml-plist", "X-Apple-I-MD-LU": hashlib.sha256(me).hexdigest(),
-            "X-Mme-Device-Id": str(uuid.UUID(bytes=me)), "X-Apple-I-Client-Time": now(), "X-Apple-I-TimeZone": "UTC", "X-Apple-Locale": "en_US", **NAMED}
+            "X-Mme-Device-Id": str(uuid.UUID(bytes=me)), "X-Apple-I-Client-Time": now(), "X-Apple-I-TimeZone": "UTC", "X-Apple-Locale": "en_US", "X-Apple-I-SRL-NO": SERIAL, **NAMED}
     where = post("https://gsa.apple.com/grandslam/GsService2/lookup", None, head)["urls"]
     state = given = None
     with connect(url.replace("http", "ws", 1) + "/v3/provisioning_session", max_size=8 << 20) as ws:
@@ -46,7 +47,7 @@ def answer(info, agent):
     got = json.load(urllib.request.urlopen(r, timeout=30))
     cpd = {k: got[k] for k in ("X-Apple-I-MD", "X-Apple-I-MD-M", "X-Apple-I-MD-RINFO")}
     cpd |= {k: head[k] for k in ("X-Apple-I-MD-LU", "X-Mme-Device-Id", "X-Apple-I-TimeZone", "X-Apple-Locale")}
-    cpd |= {"X-Apple-I-Client-Time": now(), "X-Apple-I-SRL-NO": "0", "bootstrap": "true", "icscrec": "true", "loc": "en_GB", "pbe": "false", "prkgen": "true", "svct": "iCloud"}
+    cpd |= {"X-Apple-I-Client-Time": now(), "X-Apple-I-SRL-NO": SERIAL, "capp": "Axolotl", "bootstrap": "true", "icscrec": "true", "loc": "en_GB", "pbe": "false", "prkgen": "true", "svct": "iCloud"}
     ask = {"Header": {"Version": "1.0.1"}, "Request": {"A2k": b"\x01" + os.urandom(255), "cpd": cpd, "o": "init", "ps": ["s2k", "s2k_fo"], "u": f"axolotl.{uuid.uuid4().hex[:14]}@icloud.com"}}
     h = {"Content-Type": "text/x-xml-plist", "Accept": "*/*", "X-MMe-Client-Info": info, **NAMED,
          "User-Agent": "akd/1.0 CFNetwork/808.1.4" if "<Windows;" in info else "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"}  # as the engine sends it
