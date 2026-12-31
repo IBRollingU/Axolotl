@@ -9,7 +9,7 @@ for n in range(1, 6):  # five times as a brand-new computer, because about half 
     env = {**os.environ, "APPDATA": d, "TMP": d, "TEMP": d, "PLUME_ANISETTE_URL": url, "RUST_LOG": "info", "NO_COLOR": "1"}
     who = f"axolotl-build-{uuid.uuid4().hex[:12]}@icloud.com"
     p = subprocess.Popen([engine, "account", "login", "-u", who], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    t = threading.Timer(200, p.kill); t.start()
+    t = threading.Timer(400, p.kill); t.start()
     out = p.communicate(b"not-a-real-password\n")[0].decode("utf-8", "replace"); t.cancel()
     print(f"--- new computer {n}\n{out[-1800:]}")
     m = re.search(r"SRP error (-?\d+)", out)

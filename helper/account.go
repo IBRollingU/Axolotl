@@ -47,6 +47,9 @@ func (s *SignIn) start(email, password string) error {
 	if email == "" || password == "" || strings.ContainsAny(email+password, "\r\n") {
 		return problem("input", "Enter your Apple ID email and password.")
 	}
+	if !strings.Contains(email, "@") && strings.Trim(email, "+0123456789 ()-") != "" { // some Apple IDs are phone numbers
+		return problem("input", "Type the whole email, with the part after the @.")
+	}
 	var err error
 	store.edit(func(d *Data) {
 		if d.signInServer() == "" {

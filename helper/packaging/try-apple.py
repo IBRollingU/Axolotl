@@ -11,6 +11,10 @@ tls = ssl.create_default_context(cafile=ca)
 tls.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
 
 
+# Since 25 December 2026 Apple turns away a sign-in that doesn't say which app is asking.
+NAMED = {"X-Apple-Client-App-Name": "Axolotl", "X-Apple-I-Client-Bundle-Id": "com.ibrollingu.axolotl"}
+
+
 def post(path, body, head):
     r = urllib.request.Request(path, plistlib.dumps(body) if body is not None else None, head)
     return plistlib.loads(urllib.request.urlopen(r, timeout=30, context=tls).read())
@@ -19,7 +23,7 @@ def post(path, body, head):
 def answer(info, agent):
     me = os.urandom(16)
     head = {"X-Mme-Client-Info": info, "User-Agent": agent, "Content-Type": "text/x-xml-plist", "X-Apple-I-MD-LU": hashlib.sha256(me).hexdigest(),
-            "X-Mme-Device-Id": str(uuid.UUID(bytes=me)), "X-Apple-I-Client-Time": now(), "X-Apple-I-TimeZone": "UTC", "X-Apple-Locale": "en_US"}
+            "X-Mme-Device-Id": str(uuid.UUID(bytes=me)), "X-Apple-I-Client-Time": now(), "X-Apple-I-TimeZone": "UTC", "X-Apple-Locale": "en_US", **NAMED}
     where = post("https://gsa.apple.com/grandslam/GsService2/lookup", None, head)["urls"]
     state = given = None
     with connect(url.replace("http", "ws", 1) + "/v3/provisioning_session", max_size=8 << 20) as ws:
@@ -44,7 +48,7 @@ def answer(info, agent):
     cpd |= {k: head[k] for k in ("X-Apple-I-MD-LU", "X-Mme-Device-Id", "X-Apple-I-TimeZone", "X-Apple-Locale")}
     cpd |= {"X-Apple-I-Client-Time": now(), "X-Apple-I-SRL-NO": "0", "bootstrap": "true", "icscrec": "true", "loc": "en_GB", "pbe": "false", "prkgen": "true", "svct": "iCloud"}
     ask = {"Header": {"Version": "1.0.1"}, "Request": {"A2k": b"\x01" + os.urandom(255), "cpd": cpd, "o": "init", "ps": ["s2k", "s2k_fo"], "u": f"axolotl.{uuid.uuid4().hex[:14]}@icloud.com"}}
-    h = {"Content-Type": "text/x-xml-plist", "Accept": "*/*", "X-MMe-Client-Info": info,
+    h = {"Content-Type": "text/x-xml-plist", "Accept": "*/*", "X-MMe-Client-Info": info, **NAMED,
          "User-Agent": "akd/1.0 CFNetwork/808.1.4" if "<Windows;" in info else "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"}  # as the engine sends it
     try:
         s = post("https://gsa.apple.com/grandslam/GsService2", ask, h)["Response"]
@@ -56,7 +60,7 @@ def answer(info, agent):
 
 
 mine = json.load(urllib.request.urlopen(url + "/v3/client_info", timeout=20))
-for n in range(1, 11):
+for n in range(1, 21):
     try:
         r = answer(mine["client_info"], mine["user_agent"])
     except Exception as e:

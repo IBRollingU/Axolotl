@@ -35,11 +35,25 @@ index 651426a..c697204 100644
  /// Directory (relative to `configuration_path`) holding per-account anisette
  /// state, one subdirectory per Apple ID `adsid`.
 diff --git a/3rdparty/omnisette/src/remote_anisette_v3.rs b/3rdparty/omnisette/src/remote_anisette_v3.rs
-index 9815551..89c2132 100644
+index 9815551..735f83a 100644
 --- a/3rdparty/omnisette/src/remote_anisette_v3.rs
 +++ b/3rdparty/omnisette/src/remote_anisette_v3.rs
-@@ -414,7 +414,9 @@ fn make_reqwest() -> Result<Client, AnisetteError> {
+@@ -410,11 +410,23 @@ async fn send_with_retry(build: impl Fn() -> RequestBuilder) -> Result<Response,
+     Err(last_error.unwrap_or(AnisetteError::Misc))
+ }
+ 
++/// Axolotl: since 25 December 2026 Apple turns away any sign-in that doesn't say which app is asking, with an
++/// error about the account (-20970). So every request to Apple's sign-in says plainly that it's Axolotl.
+ fn make_reqwest() -> Result<Client, AnisetteError> {
++    let mut named = reqwest::header::HeaderMap::new();
++    for (key, value) in [
++        ("x-apple-client-app-name", "Axolotl"),
++        ("x-apple-i-client-bundle-id", "com.ibrollingu.axolotl"),
++    ] {
++        named.insert(key, reqwest::header::HeaderValue::from_static(value));
++    }
      Ok(ClientBuilder::new()
++        .default_headers(named)
          .http1_title_case_headers()
          .connect_timeout(HTTP_CONNECT_TIMEOUT)
 -        .danger_accept_invalid_certs(true) // TODO: pin the apple certificate
@@ -49,7 +63,7 @@ index 9815551..89c2132 100644
          .build()?)
  }
  
-@@ -647,8 +649,11 @@ impl AnisetteClient {
+@@ -647,8 +659,11 @@ impl AnisetteClient {
          }
  
          loop {
@@ -62,7 +76,7 @@ index 9815551..89c2132 100644
              };
              if data.is_text() {
                  let txt = data.to_text().unwrap();
-@@ -742,10 +747,21 @@ impl AnisetteClient {
+@@ -742,10 +757,21 @@ impl AnisetteClient {
                          struct EndProvisioning<'t> {
                              ptm: &'t str,
                              tk: &'t str,
@@ -84,13 +98,13 @@ index 9815551..89c2132 100644
                          };
                          connection
                              .send(Message::Text(
-@@ -896,6 +912,88 @@ impl RemoteAnisetteProviderV3 {
+@@ -896,6 +922,88 @@ impl RemoteAnisetteProviderV3 {
      }
  }
  
 +/// Axolotl: about half of all newly made Mac IDs are refused by Apple for good, whatever account is used.
 +/// It shows in the very first sign-in message, so an ID can be checked before anyone's account is involved.
-+const MAX_UNUSABLE_IDS: usize = 10;
++const MAX_UNUSABLE_IDS: usize = 20;
 +
 +/// True only when Apple clearly says this ID is unusable (-29004). It asks with a name that belongs to nobody
 +/// and sends no password. Anything else, such as no internet, is left for the real sign-in to report.
@@ -173,7 +187,7 @@ index 9815551..89c2132 100644
  #[async_trait]
  impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
      async fn get_anisette_headers(
-@@ -910,6 +1008,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -910,6 +1018,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
          // state that has no `adi_pb` yet.  Like isideload's three attempts,
          // a rejected state is rebuilt, but an endless -45061 loop is not.
          let mut provisioning_attempts = 0usize;
@@ -181,7 +195,7 @@ index 9815551..89c2132 100644
          // Identity to keep when a refresh has to rebuild a rejected state.
          let mut preserved_identity: Option<(String, String)> = None;
  
-@@ -959,7 +1058,23 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -959,7 +1068,23 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
              }
  
              match self.get_headers_from_state().await {
@@ -295,6 +309,62 @@ index 9a3365b..e91c287 100644
          );
      }
  
+diff --git a/crates/plume_core/src/auth/mod.rs b/crates/plume_core/src/auth/mod.rs
+index 8b5b711..cbc1b9b 100644
+--- a/crates/plume_core/src/auth/mod.rs
++++ b/crates/plume_core/src/auth/mod.rs
+@@ -8,7 +8,7 @@ use std::sync::Arc;
+ use tokio::sync::Mutex;
+ 
+ use crate::auth::anisette_data::AnisetteData;
+-use crate::{Error, client};
++use crate::{Error, sign_in_client};
+ 
+ const GSA_ENDPOINT: &str = "https://gsa.apple.com/grandslam/GsService2";
+ 
+@@ -26,7 +26,7 @@ impl Account {
+     }
+ 
+     pub fn new_with_anisette(anisette: AnisetteData) -> Result<Self, Error> {
+-        let client = client()?;
++        let client = sign_in_client()?;
+         Ok(Account {
+             anisette: Arc::new(Mutex::new(anisette)),
+             spd: None,
+diff --git a/crates/plume_core/src/lib.rs b/crates/plume_core/src/lib.rs
+index 78c3ba7..615b523 100644
+--- a/crates/plume_core/src/lib.rs
++++ b/crates/plume_core/src/lib.rs
+@@ -109,11 +109,29 @@ pub enum Error {
+ }
+ 
+ pub fn client() -> Result<reqwest::Client, Error> {
++    client_with(reqwest::header::HeaderMap::new())
++}
++
++/// Axolotl: the client for Apple's sign-in. Since 25 December 2026 Apple turns a sign-in away with -20970 when it
++/// doesn't say which app is asking, so this says plainly that it's Axolotl.
++pub fn sign_in_client() -> Result<reqwest::Client, Error> {
++    let mut named = reqwest::header::HeaderMap::new();
++    for (key, value) in [
++        ("x-apple-client-app-name", "Axolotl"),
++        ("x-apple-i-client-bundle-id", "com.ibrollingu.axolotl"),
++    ] {
++        named.insert(key, reqwest::header::HeaderValue::from_static(value));
++    }
++    client_with(named)
++}
++
++fn client_with(headers: reqwest::header::HeaderMap) -> Result<reqwest::Client, Error> {
+     const APPLE_ROOT: &[u8] = include_bytes!("./apple_root.der");
+     let client = reqwest::ClientBuilder::new()
+         .add_root_certificate(reqwest::Certificate::from_der(APPLE_ROOT)?)
+         // uncomment when debugging w/ charles proxy
+         // .danger_accept_invalid_certs(true)
++        .default_headers(headers)
+         .http1_title_case_headers()
+         .connection_verbose(true)
+         .pool_max_idle_per_host(0)
 diff --git a/crates/plume_utils/src/package.rs b/crates/plume_utils/src/package.rs
 index 7a49bf4..7a9070a 100644
 --- a/crates/plume_utils/src/package.rs
