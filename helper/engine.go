@@ -23,19 +23,19 @@ var enginePath string
 
 func engineEnv() []string {
 	dir, tmp := filepath.Join(home, "engine"), filepath.Join(home, "tmp")
-	server := ""
-	store.read(func(d *Data) { server = d.signInServer() })
+	server, team := "", ""
+	store.read(func(d *Data) { server, team = d.signInServer(), d.Team })
 	if server == "" {
 		server = "https://sign-in-server.not-set.invalid" // never the engine's own public default
 	}
-	drop := map[string]bool{"APPDATA": true, "XDG_CONFIG_HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true, "PLUME_ANISETTE_URL": true, "RUST_LOG": true, "RUST_BACKTRACE": true}
+	drop := map[string]bool{"APPDATA": true, "XDG_CONFIG_HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true, "PLUME_ANISETTE_URL": true, "RUST_LOG": true, "AXOLOTL_TEAM": true, "RUST_BACKTRACE": true}
 	env := []string{}
 	for _, e := range os.Environ() {
 		if k, _, _ := strings.Cut(e, "="); !drop[strings.ToUpper(k)] {
 			env = append(env, e)
 		}
 	}
-	return append(env, "APPDATA="+dir, "XDG_CONFIG_HOME="+dir, "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp, "PLUME_ANISETTE_URL="+server, "RUST_LOG=info", "NO_COLOR=1")
+	return append(env, "APPDATA="+dir, "XDG_CONFIG_HOME="+dir, "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp, "PLUME_ANISETTE_URL="+server, "AXOLOTL_TEAM="+team, "RUST_LOG=info", "NO_COLOR=1")
 }
 
 type engineRun struct {
@@ -130,7 +130,7 @@ func engine(limit time.Duration, seen func(string), args ...string) (string, err
 	}
 	r.stdin.Close()
 	<-r.done
-	out := r.output()
+	out := noteTeams(r.output())
 	if ctx.Err() != nil {
 		return out, problem("away", "That took too long. Check that the device is on and connected.")
 	}

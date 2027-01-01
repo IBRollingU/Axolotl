@@ -69,6 +69,7 @@ var problems = []struct {
 	{regexp.MustCompile(`-20101|-20283|-22406|Your Apple (ID|Account) or password`), "password", "Apple didn’t accept that email or password. Check it at account.apple.com before trying again."},
 	{regexp.MustCompile(`Bad 2FA code|-21669`), "code", "That code wasn’t right. Start again and Apple will send a new one."},
 	{regexp.MustCompile(`-29003|(?i)anisette`), "server", "Something went wrong while making this computer’s ID. Wait a minute, then try again."},
+	{regexp.MustCompile(`team_unavailable`), "team", "Apple says the developer account Axolotl was using isn’t active any more. Choose another one in Settings, Account."},
 	{regexp.MustCompile(`certificate_reset_required`), "certs", "This Apple ID already has as many certificates as it’s allowed. Choose one to replace in Axolotl on your computer."},
 	{regexp.MustCompile(`device_class_mismatch`), "device", "Apple registered this Apple TV as the wrong kind of device, so apps for it can’t be signed. Remove the device from your Apple developer account, or use another Apple ID."},
 	{regexp.MustCompile(`\b429\b|\b503\b|Too Many Requests|-22421`), "busy", "Apple is asking everyone to slow down. Axolotl will wait and try again later."},

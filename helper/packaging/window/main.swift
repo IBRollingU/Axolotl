@@ -158,6 +158,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func windowWillClose(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory) // leaves the Dock straight away
         call("closed", post: true) { _ in } // Axolotl closes too, unless it was asked to stay in the background
+        DispatchQueue.main.async { // the page uses the most memory, and opening it again is quick
+            self.web = nil
+            self.window = nil
+        }
     }
 
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool {

@@ -18,15 +18,16 @@ const osName = "Computer"
 func dataDir() string             { h, _ := os.UserHomeDir(); return filepath.Join(h, ".axolotl-helper") }
 func quiet(*exec.Cmd)             {}
 func findEngine() (string, error) { return "", errors.New("use --engine") }
-func findIDTools() (string, string, error) {
+func findIDTools() (string, error) {
 	d := os.Getenv("AXOLOTL_TOOLS")
 	if d == "" {
-		return "", "", errors.New("not here")
+		return "", errors.New("not here")
 	}
-	return filepath.Join(d, "anisette-server"), filepath.Join(d, "7zz"), nil
+	return filepath.Join(d, "anisette-server"), nil
 }
 func settle(bool) bool      { return false }
 func setStartup(bool) error { return nil }
+func fileTypes()            {}
 func startupOn() bool       { return true }
 func showWindow(string)     {}
 func openWindow(u string)   { log.Print("window: " + u) }

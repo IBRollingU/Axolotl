@@ -47,19 +47,19 @@ func findEngine() (string, error) {
 	return f, nil
 }
 
-func findIDTools() (server, seven string, err error) {
+func findIDTools() (string, error) {
 	dir := os.Getenv("AXOLOTL_TOOLS") // set by the build when it tries them
 	if dir == "" {
 		dir = filepath.Join(myApp(), "Contents", "Resources")
 	}
-	server, seven = filepath.Join(dir, "anisette-server"), filepath.Join(dir, "7zz")
-	for _, f := range []string{server, seven} {
-		if _, err := os.Stat(f); err != nil {
-			return "", "", errors.New("this copy was built without it")
-		}
+	f := filepath.Join(dir, "anisette-server")
+	if _, err := os.Stat(f); err != nil {
+		return "", errors.New("this copy was built without it")
 	}
-	return server, seven, nil
+	return f, nil
 }
+
+func fileTypes() {} // on a Mac, files are dropped on the window
 
 func agentFile() string {
 	h, _ := os.UserHomeDir()

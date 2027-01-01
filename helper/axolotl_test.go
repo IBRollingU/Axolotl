@@ -460,7 +460,8 @@ func TestAddingAgainWhileInstalling(t *testing.T) {
 		t.Fatal(x.LastError)
 	}
 	tidy()
-	if l, _ := os.ReadDir(filepath.Join(home, "apps")); len(l) != 1 {
+	addApp(ipa(t, "com.one", "AppleTVOS"), "", "TV-1")
+	if l, _ := os.ReadDir(filepath.Join(home, "apps")); len(l) != 2 { // this one and the one before it
 		t.Fatal("old files are kept")
 	}
 }

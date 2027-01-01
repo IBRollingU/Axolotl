@@ -25,9 +25,7 @@ func TestComputerIDIsMadeHere(t *testing.T) {
 	wasURL, wasFile := coreURL, coreFile
 	coreURL, coreFile = srv.URL, pin("core", body)
 	tools := t.TempDir()
-	for _, n := range []string{"anisette-server", "7zz"} {
-		copyFile(enginePath, filepath.Join(tools, n), 0o755)
-	}
+	copyFile(enginePath, filepath.Join(tools, "anisette-server"), 0o755)
 	t.Setenv("AXOLOTL_TOOLS", tools)
 	defer func() {
 		stopID()

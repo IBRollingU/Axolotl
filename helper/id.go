@@ -48,7 +48,6 @@ var idMaker struct {
 	sync.Mutex // guards the rest, only ever for a moment
 	on         bool
 	server     string // anisette-server-rs
-	seven      string // 7-Zip, to open Apple's installer
 	step       string // what it's doing, for the window
 	url        string
 	cmd        *exec.Cmd
@@ -83,13 +82,13 @@ func (p pinned) matches(file string) bool {
 // adoptID turns this on when the pieces came with this copy. Moving over from a sign-in server gives
 // the computer a new ID, so Apple needs one new sign-in. Apps and certificates stay as they are.
 func adoptID() {
-	server, seven, err := findIDTools()
+	server, err := findIDTools()
 	if err != nil {
 		log.Printf("computer ID: %v", err)
 		return
 	}
 	idMaker.Lock()
-	idMaker.on, idMaker.server, idMaker.seven = true, server, seven
+	idMaker.on, idMaker.server = true, server
 	idMaker.Unlock()
 	moved := false
 	store.edit(func(d *Data) {
@@ -292,9 +291,9 @@ func (t *tailWriter) String() string { t.mu.Lock(); defer t.mu.Unlock(); return 
 
 // tryID is for the build: it gets the ID ready like a real computer would, then runs a check against it.
 func tryID(check []string) int {
-	server, seven, err := findIDTools()
+	server, err := findIDTools()
 	if err == nil {
-		idMaker.on, idMaker.server, idMaker.seven = true, server, seven
+		idMaker.on, idMaker.server = true, server
 		err = makeID()
 	}
 	if err != nil {

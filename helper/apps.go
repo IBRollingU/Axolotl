@@ -263,7 +263,7 @@ func addApp(file, source, want string) (*App, error) {
 			a = &App{ID: "a" + randomHex(6), Added: time.Now()}
 			d.Apps = append(d.Apps, a)
 		} else if a.File != "" && a.File != file {
-			os.Remove(a.File)
+			keepPrev(a)
 		}
 		a.Name, a.Bundle, a.Version, a.Build, a.Platform, a.Extensions = info.Name, info.Bundle, info.Version, info.Build, info.Platform, info.Extensions
 		a.Origin = nil
@@ -353,16 +353,21 @@ func regenerate(id string, o opts) {
 		}
 		x.LastResult, x.LastError, x.ErrorKind, x.Fails, x.Installed = "ok", "", "", 0, x.File == start
 		x.LastSuccess, x.Expires = time.Now(), expires
+		if d.Team != "" {
+			x.OldCopy = x.OldCopy || x.Team != "" && x.Team != d.Team
+			x.Team, x.Moving = d.Team, false
+		}
 		if x.File == start { // if someone added a newer file meanwhile, keep that one: it's next in line
 			x.Name, x.Version, x.Build, x.File, x.Extensions = a.Name, a.Version, a.Build, a.File, a.Extensions
 			x.Origin, x.SourceURL = a.Origin, a.SourceURL
+			x.Prev, x.PrevVersion = a.Prev, a.PrevVersion
 			if o.Redownload {
 				x.NewVersion, x.Asks = "", a.Asks
 			}
 		} else if a.File != start {
 			os.Remove(a.File)
 		}
-		if expires.Sub(made) > 8*24*time.Hour {
+		if d.Team == "" && expires.Sub(made) > 8*24*time.Hour {
 			d.Paid = true
 		}
 		if t, ok := d.NewIDs[x.Bundle]; !ok || time.Since(t) > week {
@@ -434,12 +439,15 @@ func install(a *App, o opts) (out string, expires, made time.Time, err error) {
 			err = e
 			return
 		}
-		old := a.File
+		old, oldVersion := a.File, a.Version
 		a.File, a.Installed, a.Name, a.Version, a.Build, a.Extensions, a.Asks = f, false, info.Name, info.Version, info.Build, info.Extensions, info.Asks
 		saveIcon(a.ID, f)
 		defer func() {
 			if err == nil {
-				os.Remove(old)
+				if a.Prev != "" && a.Prev != old {
+					os.Remove(a.Prev)
+				}
+				a.Prev, a.PrevVersion = old, oldVersion
 			} else {
 				os.Remove(f)
 			}
@@ -497,12 +505,13 @@ func install(a *App, o opts) (out string, expires, made time.Time, err error) {
 		})
 	}
 	renewed := false
-	if a.Installed && o.Revoke == "" && a.Expires.After(time.Now()) {
+	team := usingTeam()
+	if a.Installed && (team == "" || a.Team == "" || a.Team == team) && o.Revoke == "" && a.Expires.After(time.Now()) {
 		// Still on the device: a new permission file is enough. It's the lightest thing to ask Apple for,
 		// and the app doesn't close or lose anything.
 		setStep(a.ID, "Renewing")
 		out, err = run(true)
-		renewed = err == nil
+		renewed = err == nil && (a.Team == "" || a.Team == usingTeam()) // for another team, this renewed nothing
 		if k := kindOf(err); err != nil && k != "other" && k != "verify" {
 			return
 		}
@@ -560,7 +569,7 @@ func tidy() {
 	keep := map[string]bool{}
 	store.read(func(d *Data) {
 		for _, a := range d.Apps {
-			keep[filepath.Base(a.File)] = true
+			keep[filepath.Base(a.File)], keep[filepath.Base(a.Prev)] = true, true
 		}
 	})
 	l, _ := os.ReadDir(filepath.Join(home, "apps"))
@@ -586,12 +595,12 @@ func due(a *App, now time.Time) bool {
 	if a.LastSuccess.IsZero() && a.Fails == 0 {
 		return false // its first install is already waiting in line
 	}
-	if !a.Expires.IsZero() && a.Expires.Sub(now) > renewBefore {
+	if !a.Expires.IsZero() && a.Expires.Sub(now) > renewBefore && !a.Moving {
 		return false
 	}
 	if a.Fails > 0 {
 		switch a.ErrorKind { // waiting won't fix these, so don't keep knocking
-		case "certs", "ids", "slots", "platform", "device", "verify", "file", "signin", "locked", "icloud":
+		case "certs", "ids", "slots", "platform", "device", "verify", "file", "signin", "locked", "icloud", "team":
 			if a.ErrorKind != "verify" && a.ErrorKind != "ids" {
 				return false
 			}
@@ -619,8 +628,10 @@ func removeApp(id string) (App, bool) {
 	})
 	if ok {
 		os.Remove(iconFile(id))
-		if strings.HasPrefix(gone.File, filepath.Join(home, "apps")) {
-			os.Remove(gone.File)
+		for _, f := range []string{gone.File, gone.Prev} {
+			if strings.HasPrefix(f, filepath.Join(home, "apps")) {
+				os.Remove(f)
+			}
 		}
 		store.event("Removed %s on %s from Axolotl (it stays installed until it expires)", gone.Name, gone.Device)
 	}
@@ -644,4 +655,37 @@ func niceModel(m string) string {
 		}
 	}
 	return m
+}
+
+// keepPrev keeps the file an app has now, so the person can go back to it. Only the last one is kept.
+func keepPrev(a *App) {
+	if a.Prev != "" && a.Prev != a.File {
+		os.Remove(a.Prev)
+	}
+	a.Prev, a.PrevVersion = a.File, a.Version
+}
+
+// goBack installs the version before this one again. It also stops automatic updates, or the newer version
+// would come straight back.
+func goBack(id string) error {
+	a, ok := store.app(id)
+	if !ok || a.Prev == "" {
+		return problem("input", "There’s no earlier version of this app here.")
+	}
+	if a.Running {
+		return problem("input", "Wait until it’s finished, then try again.")
+	}
+	info, err := readIPA(a.Prev)
+	if err != nil {
+		return err
+	}
+	store.edit(func(d *Data) {
+		if x := d.app(id); x != nil {
+			x.File, x.Prev, x.PrevVersion = x.Prev, x.File, x.Version
+			x.Name, x.Version, x.Build, x.Extensions, x.Asks, x.ICloud = info.Name, info.Version, info.Build, info.Extensions, info.Asks, info.ICloud
+			x.Installed, x.AutoUpdate, x.Fails = false, false, 0
+		}
+	})
+	askFor(id, opts{})
+	return nil
 }

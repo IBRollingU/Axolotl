@@ -27,6 +27,10 @@ It's still early. Windows to Apple TV works. Signing in on a Mac and installing 
 - Drop in a file, paste a GitHub or AltStore source link, or pick something from the built-in library
 - Can run in the background if you want it to (off by default)
 - Finds its own updates
+- Works with paid Apple developer accounts too, and only switches when you say so
+- Lets you go back to the previous version of an app if an update is bad
+- On Windows, double-click an `.ipa` to open it
+- Runs light on older computers and Hackintoshes (**Settings > General > Simple graphics**)
 - A few themes, including a Christmas one with snow
 
 ## Install
@@ -69,6 +73,10 @@ Apple, GitHub (updates and apps), AltStore's app list, and any links you add. Th
 
 With a free Apple ID, 3 per device and 10 new ones a week. That's Apple's limit.
 
+**I bought a paid developer account. Now what?**
+
+Open **Settings > Account** and click **Check my account**. Apple can take up to two days to turn it on. When it's ready, click **Switch**. Your apps get installed again as new copies, so save anything you need first, then delete the old ones on your device.
+
 **Can I use the same Apple ID on two computers?**
 
 Yes, but they don't sync. Stick to one computer per device.
@@ -95,7 +103,11 @@ Don't keep trying, since Apple can lock your account. Update Axolotl first, then
 
 Big apps are slow. Some are close to 1 GB and have to be downloaded, signed and sent to your device. Renewing is much faster.
 
-Something else? [Open an issue](https://github.com/IBRollingU/Axolotl/issues). Leave out your password, codes and anything from the Axolotl folder.
+**It feels slow**
+
+Turn on **Simple graphics** in **Settings > General**, or pick the Midnight theme.
+
+Something else? [Open an issue](https://github.com/IBRollingU/Axolotl/issues) and paste the report from **Settings > Check > Report for help**. It leaves out your private details, but have a quick look first. Never share your password, codes or anything from the Axolotl folder.
 
 ## Disclaimer
 

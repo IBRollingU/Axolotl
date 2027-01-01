@@ -146,6 +146,18 @@ func handler() http.Handler {
 	act("signin", func(q map[string]string) error { return signIn.start(q["email"], q["password"]) })
 	act("signin/code", func(q map[string]string) error { return signIn.reply(q["code"]) })
 	act("signin/stop", func(q map[string]string) error { signIn.stop(); return nil })
+	act("account/check", func(q map[string]string) error { return checkAccount(q["watch"] == "1") })
+	act("account/use", func(q map[string]string) error { return useTeam(q["team"]) })
+	act("oldcopy", func(q map[string]string) error {
+		store.edit(func(d *Data) {
+			for _, a := range d.Apps {
+				if a.ID == q["id"] || q["id"] == "" {
+					a.OldCopy = false
+				}
+			}
+		})
+		return nil
+	})
 	act("signout", func(q map[string]string) error { return signOut() })
 	act("unlocked", func(q map[string]string) error {
 		store.edit(func(d *Data) { // an unlocked account always needs a new sign-in
@@ -219,12 +231,29 @@ func handler() http.Handler {
 			if q["slim"] != "" {
 				d.Slim = q["slim"] == "1"
 			}
+			switch q["simple"] {
+			case "auto":
+				d.Simple = ""
+			case "on", "off":
+				d.Simple = q["simple"]
+			}
 			if q["intro"] != "" {
 				d.NoIntro = q["intro"] == "0"
 			}
 		})
 		return nil
 	})
+	act("open", func(q map[string]string) error { // a file someone double-clicked
+		if err := openFile(q["path"]); err != nil {
+			store.edit(func(d *Data) { d.AddError = err.Error() })
+		}
+		openWindow(windowURL())
+		return nil
+	})
+	act("opened/add", func(q map[string]string) error { return takeOpened(q["id"], q["device"]) })
+	act("goback", func(q map[string]string) error { return goBack(q["id"]) })
+	act("news", func(q map[string]string) error { store.edit(func(d *Data) { d.News = version }); return nil })
+	mux.HandleFunc("POST /api/report", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]string{"text": helpReport()}) })
 	act("seen", func(q map[string]string) error { store.edit(func(d *Data) { d.AddError = "" }); return nil })
 	act("project", func(q map[string]string) error {
 		if osName == "Windows" {
@@ -468,7 +497,7 @@ func signedIn(r *http.Request) bool {
 func state() map[string]any {
 	busy, waiting := working()
 	here, _, _ := madeHere()
-	out := map[string]any{"version": version, "computer": hostName(), "os": osName, "busy": busy, "now": time.Now(), "signIn": signIn.view(), "pairing": pairing.view(), "startup": staysOn()}
+	out := map[string]any{"version": version, "computer": hostName(), "os": osName, "busy": busy, "now": time.Now(), "signIn": signIn.view(), "pairing": pairing.view(), "startup": staysOn(), "opened": openedFiles()}
 	pairable.Lock()
 	out["pairable"] = append([]Pairable{}, pairable.list...)
 	pairable.Unlock()
@@ -490,7 +519,7 @@ func state() map[string]any {
 				icon = "/icon/" + a.ID + "?v=" + a.Version
 			}
 			apps = append(apps, map[string]any{"icon": icon, "newVersion": a.NewVersion, "autoUpdate": a.AutoUpdate, "asks": a.Asks, "bundle": a.Bundle, "id": a.ID, "name": a.Name, "version": a.Version, "platform": a.Platform, "device": a.Device, "deviceId": a.DeviceID, "expires": ms(a.Expires), "last": ms(a.LastSuccess),
-				"result": a.LastResult, "error": a.LastError, "kind": a.ErrorKind, "running": a.Running, "step": a.Step, "waiting": q, "auto": !a.AutoOff, "link": updatable(d, a), "origin": a.Origin, "log": a.Log})
+				"result": a.LastResult, "error": a.LastError, "kind": a.ErrorKind, "running": a.Running, "step": a.Step, "waiting": q, "auto": !a.AutoOff, "link": updatable(d, a), "origin": a.Origin, "log": a.Log, "prev": a.PrevVersion, "canGoBack": a.Prev != "", "oldCopy": a.OldCopy, "moving": a.Moving})
 		}
 		for _, v := range d.Devices {
 			devs = append(devs, map[string]any{"id": v.ID, "name": v.Name, "platform": v.Platform, "model": v.Model, "wireless": v.Wireless, "wifi": v.Wireless || v.OnWifi, "seen": ms(v.LastSeen), "near": time.Since(v.LastSeen) < 11*time.Minute})
@@ -529,8 +558,9 @@ func state() map[string]any {
 		}
 		out["apps"], out["devices"], out["adding"], out["fetching"], out["newIds"], out["remote"], out["paid"] = apps, devs, adding, fetching.String(), ids, remote, d.Paid
 		out["apple"] = map[string]any{"who": maskEmail(d.AppleID), "stop": d.Guard.Stop, "why": d.Guard.Why, "until": until}
+		out["teams"] = map[string]any{"list": append([]Team{}, d.Teams...), "using": d.Team, "at": ms(d.TeamsAt), "watching": !d.TeamWatch.IsZero()}
 		out["site"] = map[string]any{"address": d.Server, "user": d.User, "error": d.CheckinError, "last": ms(d.LastCheckin)}
-		out["addError"] = d.AddError
+		out["addError"], out["simple"], out["news"] = d.AddError, orElse(d.Simple, "auto"), whatsNew(d)
 		out["theme"], out["still"] = orElse(d.Theme, "auto"), d.Still
 		out["intro"], out["slim"], out["grid"], out["face"] = !d.NoIntro, d.Slim, d.Grid, faceTime()
 		out["server"] = map[string]any{"own": d.SignInOwn, "site": d.SignInSite, "ready": d.signInServer() != "", "here": here && d.SignInOwn == ""}

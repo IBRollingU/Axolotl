@@ -33,6 +33,3 @@ Axolotl's page in its own window on Windows. It uses **golang.org/x/sys** by the
 
 **anisette-server-rs** by fdkevin0 and contributors, GNU General Public License 2.0 (https://github.com/fdkevin0/anisette-server-rs,
 commit f79e7f4). Axolotl runs it, unchanged, as a separate program. Its source is on the same Releases page as each Axolotl version.
-
-**7-Zip** by Igor Pavlov, GNU LGPL 2.1 or later with the unRAR restriction, some parts BSD (https://www.7-zip.org). Used unchanged, as a
-separate program. This version doesn't need it and a later one leaves it out.

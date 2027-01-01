@@ -14,10 +14,9 @@ env:
   # The signing engine (MIT licence), pinned to one exact version so it can't change unnoticed.
   ENGINE_REPO: https://github.com/bitxeno/PlumeImpactor
   ENGINE_COMMIT: 45503a5a2dc1f6aefbe3eeff2904769283725237
-  # Makes the computer ID on each computer (GPL-2.0), and 7-Zip (LGPL) to open Apple's installer. Pinned too.
+  # Makes the computer ID on each computer (GPL-2.0). Pinned too.
   ID_REPO: https://github.com/fdkevin0/anisette-server-rs
   ID_COMMIT: f79e7f43e3bdc27815588d760df126802adbd799
-  SEVEN: https://github.com/ip7z/7zip/releases/download/26.02
   CARGO_PROFILE_RELEASE_DEBUG: "0"
   CARGO_PROFILE_RELEASE_OPT_LEVEL: "3" # built for speed rather than size: signing and packing big apps is quicker
   # Your own sign-in server, from this repo's Settings, Secrets and variables, Actions, Variables.
@@ -75,19 +74,10 @@ jobs:
           cargo build --locked --release -p anisette-server
           mkdir -p ../kept
           if [ "$RUNNER_OS" = Windows ]; then cp target/release/anisette-server.exe ../kept/; else cp target/release/anisette-server ../kept/; fi
-      - name: Get 7-Zip
+      - name: Put it in its place
         run: |
           mkdir -p out && cp kept/* out/
-          if [ "$RUNNER_OS" = Windows ]; then
-            curl -fsSL -o seven.exe "$SEVEN/7z2602-x64.exe"
-            echo "6745fa76dc2ea031596d8678f6f6b99c3c1b435b4164a63485adbbc7b8d82ef0  seven.exe" | sha256sum -c
-            7z e -y -oout seven.exe 7z.exe 7z.dll
-            cp out/* helper/engine/
-          else
-            curl -fsSL -o seven.tar.xz "$SEVEN/7z2602-mac.tar.xz"
-            echo "1cf6760579502f87e591ff5c73a005ec50b3e4d6f507e8b038382d563c3175b9  seven.tar.xz" | shasum -a 256 -c
-            tar -xf seven.tar.xz -C out 7zz
-          fi
+          if [ "$RUNNER_OS" = Windows ]; then cp out/* helper/engine/; fi
       - name: Try it with Apple's real file
         env: { PYTHONIOENCODING: utf-8 }
         working-directory: helper
@@ -200,13 +190,12 @@ jobs:
           lipo -create -output "$app/MacOS/AxolotlWindow" window-arm64 window-x86_64
           cp ../kept/plumesign "$app/Resources/plumesign"
           lipo -create -output "$app/Resources/anisette-server" ../id/id-mac-arm64/anisette-server ../id/id-mac-x86_64/anisette-server
-          cp ../id/id-mac-arm64/7zz "$app/Resources/7zz"
-          chmod +x "$app/Resources/anisette-server" "$app/Resources/7zz"
+          chmod +x "$app/Resources/anisette-server"
           cp packaging/Axolotl.icns "$app/Resources/"
           cp THIRD-PARTY.md "$app/Resources/"
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"
-          for f in plumesign anisette-server 7zz; do codesign --force --sign - "$app/Resources/$f"; done
+          for f in plumesign anisette-server; do codesign --force --sign - "$app/Resources/$f"; done
           codesign --force --sign - "$app/MacOS/AxolotlWindow"
           codesign --force --sign - "Axolotl Desktop.app"
           codesign --verify --deep --strict "Axolotl Desktop.app"

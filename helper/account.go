@@ -159,10 +159,10 @@ func (s *SignIn) attempt(turn int, email, password string, try int) {
 			d.Guard.saw("", time.Now())
 			d.AppleID = email
 			if !strings.EqualFold(old, email) { // a different team signs differently, so every app installs afresh
-				d.Paid = false
+				d.Paid, d.Team, d.Teams, d.TeamsAt, d.TeamWatch = false, "", nil, time.Time{}, time.Time{}
 				d.NewIDs = map[string]time.Time{}
 				for _, a := range d.Apps {
-					a.Installed = false
+					a.Installed, a.Moving = false, false
 				}
 			}
 			for _, a := range d.Apps { // give apps that were waiting for this a clean start

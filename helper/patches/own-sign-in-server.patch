@@ -262,6 +262,86 @@ index 9815551..2d7582e 100644
                  Err(error @ AnisetteError::AnisetteServerRejected(_)) => {
                      // The server does not know this adi_pb (-45061).  A fresh
                      // state with a new keychain identifier can be provisioned
+diff --git a/apps/plumesign/src/commands/account.rs b/apps/plumesign/src/commands/account.rs
+index 13d0c27..56b639a 100644
+--- a/apps/plumesign/src/commands/account.rs
++++ b/apps/plumesign/src/commands/account.rs
+@@ -8,7 +8,7 @@ use dialoguer::Select;
+ use plist::{Dictionary, Value};
+ use plume_core::{
+     auth::Account,
+-    developer::{DeveloperSession, qh::devices::DeviceType},
++    developer::{DeveloperSession, qh::devices::DeviceType, qh::teams::Team},
+ };
+ use plume_store::AccountStore;
+ use plume_utils::mask_email;
+@@ -432,20 +432,35 @@ pub async fn teams(session: &DeveloperSession) -> Result<String> {
+         return Err(anyhow::anyhow!("No teams found for account."));
+     }
+ 
+-    // interact() will trigger `not a terminal` error in docker non-interactive environments
+-    // so if there's only one team, just return it without prompting
+-    if teams.len() > 0 {
+-        return Ok(teams[0].team_id.clone());
++    // Axolotl: an Apple ID that pays for the developer program can have a free team and a paid one, and may belong
++    // to somebody else's team too. Apps signed by another team install as separate copies, so Axolotl says which
++    // team to use and nothing else is ever used in its place. Until it has one, the free team comes first.
++    let wanted = std::env::var("AXOLOTL_TEAM").unwrap_or_default();
++    let works = |t: &&Team| t.xcode_free_only || t.status.eq_ignore_ascii_case("active");
++    let chosen = if wanted.is_empty() {
++        teams
++            .iter()
++            .find(|t| t.xcode_free_only)
++            .or_else(|| teams.iter().find(works))
++            .or_else(|| teams.first())
++    } else {
++        teams.iter().find(|t| t.team_id == wanted && works(t))
++    };
++    for t in teams.iter() {
++        println!(
++            "AXOLOTL TEAM {} {} {} {} {}",
++            t.team_id,
++            if t.xcode_free_only { "free" } else { "paid" },
++            if works(&t) { "active" } else { "waiting" },
++            if chosen.is_some_and(|c| c.team_id == t.team_id) { "using" } else { "other" },
++            t.name.replace(['\r', '\n'], " ")
++        );
+     }
++    let Some(chosen) = chosen else {
++        return Err(anyhow::anyhow!("[team_unavailable] The chosen team can't be used"));
++    };
+ 
+-    let team_names: Vec<String> = teams
+-        .iter()
+-        .map(|t| format!("{} ({})", t.name, t.team_id))
+-        .collect();
+-
+-    let selection = Select::new().items(&team_names).default(0).interact()?;
+-
+-    Ok(teams[selection].team_id.clone())
++    Ok(chosen.team_id.clone())
+ }
+ 
+ // app_ids lists the App IDs of an account. The team is the one saved with the
+@@ -601,17 +616,7 @@ fn date(dictionary: &Dictionary, key: &str) -> Option<String> {
+ async fn list_teams_command(args: TeamsArgs) -> Result<()> {
+     let session = get_authenticated_account(args.username).await?;
+ 
+-    let teams = session.qh_list_teams().await?.teams;
+-
+-    if teams.is_empty() {
+-        log::info!("No teams found for account.");
+-        return Ok(());
+-    }
+-
+-    log::info!("Teams:");
+-    for t in teams.iter() {
+-        log::info!(" - `{}`, with ID `{}`.", t.name, t.team_id);
+-    }
++    teams(&session).await?;
+ 
+     Ok(())
+ }
 diff --git a/apps/plumesign/src/commands/anisette.rs b/apps/plumesign/src/commands/anisette.rs
 index 2241e7d..1be3fc9 100644
 --- a/apps/plumesign/src/commands/anisette.rs
@@ -381,6 +461,19 @@ index 8b5b711..cbc1b9b 100644
          Ok(Account {
              anisette: Arc::new(Mutex::new(anisette)),
              spd: None,
+diff --git a/crates/plume_core/src/developer/qh/teams.rs b/crates/plume_core/src/developer/qh/teams.rs
+index cffb590..f0418ed 100644
+--- a/crates/plume_core/src/developer/qh/teams.rs
++++ b/crates/plume_core/src/developer/qh/teams.rs
+@@ -39,7 +39,7 @@ pub struct Team {
+     memberships: Vec<Membership>,
+     current_team_member: TeamMember,
+     date_created: Option<Date>,
+-    xcode_free_only: bool,
++    pub xcode_free_only: bool, // Axolotl reads this to tell the free team from the paid one
+     team_provisioning_settings: Option<TeamProvisionSettings>,
+ }
+ 
 diff --git a/crates/plume_core/src/lib.rs b/crates/plume_core/src/lib.rs
 index 78c3ba7..615b523 100644
 --- a/crates/plume_core/src/lib.rs

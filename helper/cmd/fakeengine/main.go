@@ -37,13 +37,37 @@ func main() {
 	}
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "PlumeImpactor")
 	os.MkdirAll(filepath.Join(root, "pairing_files"), 0o700)
-	switch {
-	case strings.HasPrefix(args, "e -so"): // 7-Zip
-		b, err := os.ReadFile(os.Args[3])
-		if err != nil {
-			die("%v", err)
+	// what the real one prints each time it asks Apple for the teams
+	team := "FREE1"
+	teams := func() {
+		want, paid := os.Getenv("AXOLOTL_TEAM"), "waiting"
+		if is("member") {
+			paid = "active"
 		}
-		fmt.Print(string(b) + ">" + os.Args[4])
+		if want != "" {
+			team = want
+		}
+		using := func(t string) string {
+			if t == team {
+				return "using"
+			}
+			return "other"
+		}
+		kind := "free"
+		if is("paid") { // the free team itself was upgraded
+			kind = "paid"
+		}
+		fmt.Println("AXOLOTL TEAM FREE1 " + kind + " active " + using("FREE1") + " Del (Personal Team)")
+		if is("member") || is("bought") {
+			fmt.Println("AXOLOTL TEAM PAID1 paid " + paid + " " + using("PAID1") + " Del")
+		}
+		if team == "PAID1" && !is("member") {
+			die("[team_unavailable] The chosen team can't be used")
+		}
+	}
+	switch {
+	case strings.HasPrefix(args, "account teams"):
+		teams()
 	case strings.HasPrefix(args, "--backend"):
 		http.ListenAndServe(opt("--listen"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"client_info":"x","user_agent":"y"}`) }))
 	case strings.HasPrefix(args, "account login"):
@@ -124,13 +148,14 @@ func main() {
 		case is("weird"):
 			die("something nobody has seen before")
 		}
+		teams()
 		info("Registering device: X (%s)", opt("--udid"))
 		info("Archive bundle progress: 50%%")
 		info("AFC upload progress: 50%%")
 		time.Sleep(200 * time.Millisecond)
 		info("Installation progress: 90%%")
 		days := 7
-		if is("paid") {
+		if is("paid") || team == "PAID1" {
 			days = 364
 		}
 		if is("short") {

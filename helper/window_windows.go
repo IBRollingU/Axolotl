@@ -256,7 +256,10 @@ func windowProc(wnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			return at
 		}
 	case 0x0005:
-		if win.ready && wp != 1 {
+		if win.ready && wp == 1 { // minimized: stop drawing until it comes back
+			win.view.Hide()
+		} else if win.ready {
+			win.view.Show()
 			win.view.Resize()
 		}
 		return 0

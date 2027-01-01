@@ -25,6 +25,8 @@ type App struct {
 	SourceURL   string    `json:"sourceUrl,omitempty"`
 	Origin      *Source   `json:"origin,omitempty"`
 	File        string    `json:"file"`
+	Prev        string    `json:"prev,omitempty"` // the file before this one, in case the new version is worse
+	PrevVersion string    `json:"prevVersion,omitempty"`
 	Extensions  int       `json:"extensions"`
 	Added       time.Time `json:"added"`
 	Installed   bool      `json:"installed"` // this exact file is on the device
@@ -39,6 +41,9 @@ type App struct {
 	Log         string    `json:"log"`
 	Fails       int       `json:"fails"`
 	AutoOff     bool      `json:"autoOff"`
+	Team        string    `json:"team,omitempty"`    // the Apple team it was last signed for
+	Moving      bool      `json:"moving,omitempty"`  // waiting to be installed again for another team
+	OldCopy     bool      `json:"oldCopy,omitempty"` // the copy from the team before may still be on the device
 	NewVersion  string    `json:"newVersion,omitempty"`
 	AutoUpdate  bool      `json:"autoUpdate,omitempty"`
 	Asks        []string  `json:"asks,omitempty"` // what the app may ask for: camera, contacts…
@@ -75,8 +80,14 @@ type Data struct {
 	NoIntro      bool                 `json:"noIntro,omitempty"`    // no opening animation
 	Still        bool                 `json:"still,omitempty"`      // no moving background
 	Icons        int                  `json:"icons,omitempty"`      // 1 once missedIcons has run
+	Simple       string               `json:"simple,omitempty"`     // simple graphics: "" decides by itself, "on" or "off"
+	News         string               `json:"news,omitempty"`       // the newest version whose news was shown
 	Background   bool                 `json:"background,omitempty"` // starts at login and stays when the window closes
 	Paid         bool                 `json:"paid,omitempty"`
+	Team         string               `json:"team,omitempty"` // the Apple team apps are signed for
+	Teams        []Team               `json:"teams,omitempty"`
+	TeamsAt      time.Time            `json:"teamsAt"`
+	TeamWatch    time.Time            `json:"teamWatch"`          // until then, look whether a paid account is ready
 	NoRemote     map[string]bool      `json:"noRemote,omitempty"` // regenerate / add / remove switched off for the website
 	Apps         []*App               `json:"apps"`
 	Devices      []*Device            `json:"devices"`

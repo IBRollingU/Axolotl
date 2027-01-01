@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"errors"
+	"flag"
 	"log"
 	"os"
 	"os/exec"
@@ -46,35 +47,27 @@ func findEngine() (string, error) {
 	return f, os.WriteFile(f, engineFile, 0o700)
 }
 
-// Written by the build: what makes the computer ID, and 7-Zip to open Apple's installer.
+// Written by the build: what makes the computer ID.
 //
 //go:embed engine/anisette-server.exe
 var idServer []byte
 
-//go:embed engine/7z.exe
-var sevenExe []byte
-
-//go:embed engine/7z.dll
-var sevenDLL []byte
-
-func findIDTools() (server, seven string, err error) {
+func findIDTools() (string, error) {
 	if len(idServer) < 1<<20 {
-		return "", "", errors.New("this copy was built without it")
+		return "", errors.New("this copy was built without it")
 	}
 	dir := filepath.Join(home, "tools")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", "", err
+		return "", err
 	}
-	for name, want := range map[string][]byte{"anisette-server.exe": idServer, "7z.exe": sevenExe, "7z.dll": sevenDLL} {
-		f := filepath.Join(dir, name)
-		if b, err := os.ReadFile(f); err == nil && bytes.Equal(b, want) {
-			continue
-		}
-		if err := os.WriteFile(f, want, 0o700); err != nil {
-			return "", "", err
-		}
+	for _, old := range []string{"7z.exe", "7z.dll"} { // from versions before 1.5.0
+		os.Remove(filepath.Join(dir, old))
 	}
-	return filepath.Join(dir, "anisette-server.exe"), filepath.Join(dir, "7z.exe"), nil
+	f := filepath.Join(dir, "anisette-server.exe")
+	if b, err := os.ReadFile(f); err == nil && bytes.Equal(b, idServer) {
+		return f, nil
+	}
+	return f, os.WriteFile(f, idServer, 0o700)
 }
 
 func place() string {
@@ -105,7 +98,7 @@ func settle(background bool) bool {
 	}
 	setStartup(staysOn())
 	shortcut()
-	c := exec.Command(place())
+	c := exec.Command(place(), flag.Args()...)
 	return c.Start() == nil
 }
 
@@ -115,6 +108,30 @@ func shortcut() {
 	quiet(c)
 	c.Env = append(os.Environ(), "AXOLOTL_EXE="+place())
 	c.Run()
+}
+
+// fileTypes lets Windows open .ipa files with Axolotl. If another app already opens them, it keeps doing that and
+// Axolotl is one of the choices under "Open with".
+func fileTypes() {
+	me, err := os.Executable()
+	if err != nil || !strings.EqualFold(me, place()) {
+		return
+	}
+	const classes = `HKCU\Software\Classes\`
+	command := `"` + place() + `" "%1"`
+	ask := exec.Command("reg", "query", classes+`Axolotl.ipa\shell\open\command`, "/ve")
+	quiet(ask)
+	if out, err := ask.Output(); err == nil && strings.Contains(string(out), place()) {
+		return
+	}
+	nobody := run("reg", "query", `HKCR\.ipa`) != nil
+	run("reg", "add", classes+"Axolotl.ipa", "/ve", "/d", "App for iPhone or Apple TV", "/f")
+	run("reg", "add", classes+`Axolotl.ipa\DefaultIcon`, "/ve", "/d", `"`+place()+`",0`, "/f")
+	run("reg", "add", classes+`Axolotl.ipa\shell\open\command`, "/ve", "/d", command, "/f")
+	run("reg", "add", classes+`.ipa\OpenWithProgids`, "/v", "Axolotl.ipa", "/t", "REG_SZ", "/d", "", "/f")
+	if nobody {
+		run("reg", "add", classes+".ipa", "/ve", "/d", "Axolotl.ipa", "/f")
+	}
 }
 
 func setStartup(on bool) error {

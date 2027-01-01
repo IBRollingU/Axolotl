@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"io"
 	"log"
@@ -67,7 +69,9 @@ func main() {
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil { // already running: just show the window
-		if !*background {
+		if f := fileAsked(flag.Args()); f != "" {
+			askToOpen(f)
+		} else if !*background {
 			askToShow()
 		}
 		return
@@ -82,8 +86,13 @@ func main() {
 	if !custom && !staysOn() {
 		go setStartup(false) // versions before 1.4.6 switched it on by themselves
 	}
-	store.edit(func(d *Data) {})
+	store.edit(func(d *Data) {
+		if d.AppleID == "" && len(d.Apps) == 0 {
+			d.News = version // someone new: nothing to compare with
+		}
+	})
 	adoptID()
+	adoptTeams()
 	clearTmp()
 	tidy()
 	go missedIcons()
@@ -95,6 +104,12 @@ func main() {
 	if *updated {
 		log.Print("update: finished")
 		swapWindow()
+	}
+	go fileTypes()
+	if f := fileAsked(flag.Args()); f != "" {
+		if err := openFile(f); err != nil {
+			store.edit(func(d *Data) { d.AddError = err.Error() })
+		}
 	}
 	if !*background {
 		openWindow(windowURL())
@@ -125,13 +140,15 @@ func alive() bool {
 func careLoop() {
 	time.Sleep(20 * time.Second)
 	for {
-		safely("updates", func() { lookForAxolotl(false); lookForUpdates() })
+		safely("updates", func() { lookForAxolotl(false); lookForUpdates(); watchAccount() })
 		time.Sleep(time.Hour)
 	}
 }
 
-func tellRunning(what string) bool {
-	req, _ := http.NewRequest("POST", "http://127.0.0.1:"+port+"/api/"+what, strings.NewReader(`{"by":"`+version+`"}`))
+func tellRunning(what string) bool { return tellWith(what, []byte(`{"by":"`+version+`"}`)) }
+
+func tellWith(what string, body []byte) bool {
+	req, _ := http.NewRequest("POST", "http://127.0.0.1:"+port+"/api/"+what, bytes.NewReader(body))
 	req.Header.Set("X-Axolotl", "1")
 	req.AddCookie(&http.Cookie{Name: "axolotl", Value: key})
 	c := http.Client{Timeout: 8 * time.Second}
@@ -145,6 +162,14 @@ func tellRunning(what string) bool {
 
 func askToShow() {
 	if !tellRunning("show") {
+		openWindow(windowURL())
+	}
+}
+
+// askToOpen hands a file to the Axolotl that's already running.
+func askToOpen(f string) {
+	b, _ := json.Marshal(map[string]string{"path": f})
+	if !tellWith("open", b) {
 		openWindow(windowURL())
 	}
 }
