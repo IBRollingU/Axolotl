@@ -27,6 +27,25 @@ type Guard struct {
 	Pauses    int         `json:"pauses,omitempty"`
 	BadTries  []time.Time `json:"badTries,omitempty"`
 	LastApple time.Time   `json:"lastApple,omitempty"`
+	// Addresses Apple said are locked, when they aren't the one signed in. A mistyped address can be somebody
+	// else's, so it must never keep another one out.
+	Locked []string `json:"locked,omitempty"`
+}
+
+func (g *Guard) lockedFor(email string) bool {
+	for _, x := range g.Locked {
+		if strings.EqualFold(x, email) {
+			return true
+		}
+	}
+	return false
+}
+
+// lock remembers that Apple locked this address.
+func (g *Guard) lock(email string) {
+	if email != "" && !g.lockedFor(email) {
+		g.Locked = append(g.Locked, email)
+	}
 }
 
 const (
@@ -50,6 +69,11 @@ func kindOf(err error) string {
 		return p.Kind
 	}
 	return "other"
+}
+
+// lockedMsg names the address, because the one that's locked may be a typo and not the person's own.
+func lockedMsg(email string) string {
+	return "Apple says " + maskEmail(email) + " is locked. If that isn’t your email, type the right one. If it is, unlock it at iforgot.apple.com, then press “I’ve unlocked it”."
 }
 
 const (
@@ -126,9 +150,9 @@ func (g *Guard) allowed(now time.Time) error {
 	return nil
 }
 
-func (g *Guard) maySignIn(now time.Time) error {
-	if g.Stop == "locked" {
-		return problem("locked", msgLocked)
+func (g *Guard) maySignIn(email string, now time.Time) error {
+	if g.lockedFor(email) {
+		return problem("locked", lockedMsg(email))
 	}
 	if now.Before(g.Until) && !strings.HasPrefix(g.Why, "Your sign-in server") { // a server hiccup is no reason to keep someone out
 		return problem("busy", g.Why+" Next try: "+g.Until.Local().Format("Mon 15:04")+".")
@@ -151,7 +175,7 @@ func (g *Guard) saw(kind string, now time.Time) {
 	g.LastApple = now
 	switch kind {
 	case "":
-		*g = Guard{LastApple: now}
+		*g = Guard{LastApple: now, Locked: g.Locked}
 	case "locked":
 		g.Stop, g.Why, g.Since = "locked", msgLocked, now
 	case "signin":
@@ -209,4 +233,12 @@ func (d *Data) signInServer() string {
 	}
 	s, _ := checkSignInServer(builtInServer)
 	return s
+}
+
+// leave is for when an account is taken off this computer: what was said about it no longer stops anyone else.
+func (g *Guard) leave(email string) {
+	if g.Stop == "locked" {
+		g.lock(email)
+	}
+	g.Stop, g.Why = "", ""
 }

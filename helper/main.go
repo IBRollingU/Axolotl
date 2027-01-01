@@ -90,6 +90,9 @@ func main() {
 		if d.AppleID == "" && len(d.Apps) == 0 {
 			d.News = version // someone new: nothing to compare with
 		}
+		if d.AppleID == "" && d.Guard.Stop == "locked" { // before 1.5.3, a lock on any address kept everyone out
+			d.Guard.Stop, d.Guard.Why = "", ""
+		}
 	})
 	adoptID()
 	adoptTeams()

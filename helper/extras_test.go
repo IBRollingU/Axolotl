@@ -115,3 +115,25 @@ func TestRemovingAnAccountCompletely(t *testing.T) {
 		t.Fatal("removed too much")
 	}
 }
+
+// Somebody typed the wrong email, Apple said that one is locked, and Axolotl then refused the right one too.
+func TestALockOnATypoKeepsNobodyElseOut(t *testing.T) {
+	setup(t)
+	store.edit(func(d *Data) { d.Guard.lock("Typo@icloud.com") })
+	try := func(email string) string { return kindOf(store.d.Guard.maySignIn(email, time.Now())) }
+	if try("typo@icloud.com") != "locked" || store.d.Guard.maySignIn("right@icloud.com", time.Now()) != nil || store.d.Guard.allowed(time.Now()) != nil {
+		t.Fatal("the lock is on the wrong address")
+	}
+	if m := lockedMsg("typo@icloud.com"); !strings.Contains(m, "ty••@icloud.com") {
+		t.Fatal(m)
+	}
+	login(t) // the right one works, and stays working
+	if store.d.AppleID == "" || store.d.Guard.Stop != "" || try("typo@icloud.com") != "locked" {
+		t.Fatalf("%+v", store.d.Guard)
+	}
+	store.edit(func(d *Data) { d.Guard.saw("locked", time.Now()) }) // now the signed-in one is locked: taken off, it keeps its lock
+	was := store.d.AppleID
+	if err := removeAccount(); err != nil || try(was) != "locked" || store.d.Guard.maySignIn("other@icloud.com", time.Now()) != nil {
+		t.Fatal("lock lost or spread", err)
+	}
+}

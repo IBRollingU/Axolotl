@@ -55,7 +55,7 @@ func (s *SignIn) start(email, password string) error {
 		if d.signInServer() == "" {
 			err = problem("server", "Axolotl needs its sign-in server first.")
 		} else {
-			err = d.Guard.maySignIn(time.Now())
+			err = d.Guard.maySignIn(email, time.Now())
 		}
 	})
 	if err != nil {
@@ -197,7 +197,18 @@ func (s *SignIn) attempt(turn int, email, password string, try int) {
 	if ctx.Err() != nil {
 		p = problem("slow", "That took too long, so the sign-in was stopped. Nothing was tried again.")
 	}
-	store.edit(func(d *Data) { d.Guard.saw(p.Kind, time.Now()) })
+	store.edit(func(d *Data) {
+		if p.Kind != "locked" {
+			d.Guard.saw(p.Kind, time.Now())
+			return
+		}
+		p = problem("locked", lockedMsg(email))
+		d.Guard.LastApple = time.Now()
+		d.Guard.lock(email)
+		if strings.EqualFold(email, d.AppleID) { // the one that's signed in: stop everything
+			d.Guard.saw("locked", time.Now())
+		}
+	})
 	s.set("failed", p.Kind, p.Msg)
 }
 
@@ -243,10 +254,8 @@ func signOut() error {
 		}
 	}
 	store.edit(func(d *Data) {
+		d.Guard.leave(d.AppleID)
 		d.AppleID, d.Paid = "", false
-		if d.Guard.Stop == "signin" {
-			d.Guard.Stop, d.Guard.Why = "", ""
-		}
 	})
 	signIn.set("", "", "")
 	return nil
@@ -290,10 +299,8 @@ func removeAccount() error {
 		return err
 	}
 	store.edit(func(d *Data) {
+		d.Guard.leave(d.AppleID)
 		d.AppleID, d.Paid, d.Team, d.Teams, d.TeamsAt, d.TeamWatch = "", false, "", nil, time.Time{}, time.Time{}
-		if d.Guard.Stop == "signin" {
-			d.Guard.Stop, d.Guard.Why = "", ""
-		}
 		for _, a := range d.Apps { // signed afresh after the next sign-in
 			a.Installed, a.Moving = false, false
 		}

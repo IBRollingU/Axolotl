@@ -162,6 +162,7 @@ func handler() http.Handler {
 	act("account/remove", func(q map[string]string) error { return removeAccount() })
 	act("unlocked", func(q map[string]string) error {
 		store.edit(func(d *Data) { // an unlocked account always needs a new sign-in
+			d.Guard.Locked = nil
 			if d.Guard.Stop == "locked" {
 				d.Guard = Guard{Stop: "signin", Why: msgSignIn, Since: time.Now(), LastApple: d.Guard.LastApple}
 			}

@@ -49,7 +49,7 @@ func TestServerHiccupIsRetriedWithoutAppleSeeingIt(t *testing.T) {
 	mode("noserver")
 	signIn.start("me@example.com", "right password")
 	until(t, "gives up", stage("failed"))
-	if calls("account login") != 3 || store.d.Guard.maySignIn(time.Now()) != nil {
+	if calls("account login") != 3 || store.d.Guard.maySignIn("a@b.c", time.Now()) != nil {
 		t.Fatal("it should stop after 3 and not lock the person out for an hour")
 	}
 }
