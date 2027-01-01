@@ -35,10 +35,10 @@ index 651426a..c697204 100644
  /// Directory (relative to `configuration_path`) holding per-account anisette
  /// state, one subdirectory per Apple ID `adsid`.
 diff --git a/3rdparty/omnisette/src/remote_anisette_v3.rs b/3rdparty/omnisette/src/remote_anisette_v3.rs
-index 9815551..2d7582e 100644
+index 9815551..4432198 100644
 --- a/3rdparty/omnisette/src/remote_anisette_v3.rs
 +++ b/3rdparty/omnisette/src/remote_anisette_v3.rs
-@@ -166,8 +166,15 @@ pub struct AnisetteState {
+@@ -166,8 +166,19 @@ pub struct AnisetteState {
      /// state files, which remain readable as `None`.
      #[serde(default, skip_serializing_if = "Option::is_none")]
      email: Option<String>,
@@ -49,12 +49,16 @@ index 9815551..2d7582e 100644
  
 +/// Axolotl: the made-up serial number of the made-up Mac. Since December 2026 Apple refuses nearly every ID
 +/// made without one (-29004). It's a placeholder that belongs to no real Mac.
-+const MADE_UP_SERIAL: &str = "C02000000000";
++///
++/// A real Mac always has a letter as its fourth character. Since 1 January 2027 Apple refuses the one Axolotl used
++/// before with -20970, whatever the account. IDs made with that one work when they send this one.
++const MADE_UP_SERIAL: &str = "C02000010000";
++const REFUSED_SERIAL: &str = "C02000000000";
 +
  impl Default for AnisetteState {
      fn default() -> Self {
          AnisetteState {
-@@ -176,6 +183,7 @@ impl Default for AnisetteState {
+@@ -176,6 +187,7 @@ impl Default for AnisetteState {
              client_info: None,
              user_agent: None,
              email: None,
@@ -62,7 +66,15 @@ index 9815551..2d7582e 100644
          }
      }
  }
-@@ -410,11 +418,23 @@ async fn send_with_retry(build: impl Fn() -> RequestBuilder) -> Result<Response,
+@@ -271,6 +283,7 @@ pub struct AnisetteData {
+ impl AnisetteData {
+     pub fn get_headers(&self, serial: String) -> HashMap<String, String> {
+         let dt: DateTime<Utc> = Utc::now().round_subsecs(0);
++        let serial = if serial == REFUSED_SERIAL { MADE_UP_SERIAL.to_string() } else { serial };
+ 
+         HashMap::from_iter(
+             [
+@@ -410,11 +423,23 @@ async fn send_with_retry(build: impl Fn() -> RequestBuilder) -> Result<Response,
      Err(last_error.unwrap_or(AnisetteError::Misc))
  }
  
@@ -87,7 +99,7 @@ index 9815551..2d7582e 100644
          .build()?)
  }
  
-@@ -501,6 +521,7 @@ impl AnisetteClient {
+@@ -501,6 +526,7 @@ impl AnisetteClient {
              .header("X-Mme-Client-Info", client_info)
              .header("User-Agent", user_agent)
              .header("Content-Type", "text/x-xml-plist")
@@ -95,7 +107,7 @@ index 9815551..2d7582e 100644
              .header("X-Apple-I-MD-LU", encode_hex(&state.md_lu()))
              .header("X-Mme-Device-Id", state.device_id())
              .header("X-Apple-I-Client-Time", dt.format("%+").to_string())
-@@ -647,8 +668,11 @@ impl AnisetteClient {
+@@ -647,8 +673,11 @@ impl AnisetteClient {
          }
  
          loop {
@@ -108,7 +120,7 @@ index 9815551..2d7582e 100644
              };
              if data.is_text() {
                  let txt = data.to_text().unwrap();
-@@ -742,10 +766,21 @@ impl AnisetteClient {
+@@ -742,10 +771,21 @@ impl AnisetteClient {
                          struct EndProvisioning<'t> {
                              ptm: &'t str,
                              tk: &'t str,
@@ -130,7 +142,7 @@ index 9815551..2d7582e 100644
                          };
                          connection
                              .send(Message::Text(
-@@ -757,6 +792,7 @@ impl AnisetteClient {
+@@ -757,6 +797,7 @@ impl AnisetteClient {
                          debug!("ProvisioningSuccess");
                          state.adi_pb = Some(base64_decode(&adi_pb));
                          state.set_identity(client_info.to_string(), user_agent.to_string());
@@ -138,7 +150,7 @@ index 9815551..2d7582e 100644
                          connection.close(None).await?;
                          break;
                      }
-@@ -896,6 +932,89 @@ impl RemoteAnisetteProviderV3 {
+@@ -896,6 +937,97 @@ impl RemoteAnisetteProviderV3 {
      }
  }
  
@@ -149,11 +161,21 @@ index 9815551..2d7582e 100644
 +/// True only when Apple clearly says this ID is unusable (-29004). It asks with a name that belongs to nobody
 +/// and sends no password. Anything else, such as no internet, is left for the real sign-in to report.
 +async fn refused_as_mismatch(headers: &HashMap<String, String>) -> bool {
-+    let Some(client_info) = headers.get("X-Mme-Client-Info") else {
-+        return false;
-+    };
++    let nobody = format!("axolotl.{}@icloud.com", &Uuid::new_v4().simple().to_string()[..14]);
++    first_answer(headers, nobody).await == Some(-29004)
++}
++
++/// True when Apple turns Axolotl itself away, whoever is signing in. With no address at all Apple normally answers
++/// that the address is missing (-80002). If it says -20970 instead, it never read that far.
++async fn refuses_axolotl(headers: &HashMap<String, String>) -> bool {
++    first_answer(headers, String::new()).await == Some(-20970)
++}
++
++/// Apple's answer to the very first sign-in message for this address. No password is involved.
++async fn first_answer(headers: &HashMap<String, String>, address: String) -> Option<i64> {
++    let client_info = headers.get("X-Mme-Client-Info")?;
 +    if client_info.contains("<Windows;") {
-+        return false;
++        return None;
 +    }
 +    let mut cpd = Dictionary::new();
 +    for (key, value) in headers {
@@ -177,7 +199,6 @@ index 9815551..2d7582e 100644
 +        public.extend_from_slice(&rand::random::<[u8; 32]>());
 +    }
 +    public.truncate(256);
-+    let nobody = format!("axolotl.{}@icloud.com", &Uuid::new_v4().simple().to_string()[..14]);
 +
 +    let mut request = Dictionary::new();
 +    request.insert("A2k".to_string(), plist::Value::Data(public));
@@ -190,7 +211,7 @@ index 9815551..2d7582e 100644
 +            plist::Value::String("s2k_fo".to_string()),
 +        ]),
 +    );
-+    request.insert("u".to_string(), plist::Value::String(nobody));
++    request.insert("u".to_string(), plist::Value::String(address));
 +    let mut version = Dictionary::new();
 +    version.insert("Version".to_string(), plist::Value::String("1.0.1".to_string()));
 +    let mut body = Dictionary::new();
@@ -198,7 +219,7 @@ index 9815551..2d7582e 100644
 +    body.insert("Request".to_string(), plist::Value::Dictionary(request));
 +
 +    let (Ok(client), Ok(body)) = (make_reqwest(), plist_to_string(&body)) else {
-+        return false;
++        return None;
 +    };
 +    let answer = client
 +        .post("https://gsa.apple.com/grandslam/GsService2")
@@ -210,25 +231,24 @@ index 9815551..2d7582e 100644
 +        .body(body)
 +        .send()
 +        .await;
-+    let Ok(answer) = answer else { return false };
-+    let Ok(text) = answer.text().await else { return false };
++    let Ok(answer) = answer else { return None };
++    let Ok(text) = answer.text().await else { return None };
 +    let Ok(answer) = plist::Value::from_reader(Cursor::new(text.as_str())) else {
-+        return false;
++        return None;
 +    };
-+    let code = answer
++    answer
 +        .as_dictionary()
 +        .and_then(|d| d.get("Response"))
 +        .and_then(|r| r.as_dictionary())
 +        .map(|r| r.get("Status").and_then(|s| s.as_dictionary()).unwrap_or(r))
 +        .and_then(|s| s.get("ec"))
-+        .and_then(|c| c.as_signed_integer());
-+    code == Some(-29004)
++        .and_then(|c| c.as_signed_integer())
 +}
 +
  #[async_trait]
  impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
      async fn get_anisette_headers(
-@@ -910,6 +1029,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -910,6 +1042,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
          // state that has no `adi_pb` yet.  Like isideload's three attempts,
          // a rejected state is rebuilt, but an endless -45061 loop is not.
          let mut provisioning_attempts = 0usize;
@@ -236,7 +256,7 @@ index 9815551..2d7582e 100644
          // Identity to keep when a refresh has to rebuild a rejected state.
          let mut preserved_identity: Option<(String, String)> = None;
  
-@@ -959,7 +1079,24 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
+@@ -959,7 +1092,30 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
              }
  
              match self.get_headers_from_state().await {
@@ -256,6 +276,12 @@ index 9815551..2d7582e 100644
 +                        preserved_identity = self.reset_state_for_reprovisioning();
 +                        tokio::time::sleep(Duration::from_secs(2)).await;
 +                        continue;
++                    }
++                    // Say so before anyone's account is used.
++                    if self.login_mode && refuses_axolotl(&headers).await {
++                        return Err(AnisetteError::InvalidArgument(
++                            "[axolotl_refused] Apple turns this version away (-20970)".to_string(),
++                        ));
 +                    }
 +                    return Ok(headers);
 +                }

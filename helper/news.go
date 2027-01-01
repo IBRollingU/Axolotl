@@ -3,9 +3,8 @@ package main
 // What changed in this version, shown once after an update.
 
 var news = []string{
-	"Trouble signing in? You can now remove the account from this computer and start fresh.",
-	"Axolotl stops reusing computer IDs from before Apple’s December change, which could make a right password look wrong.",
-	"Show password lets you check what you typed.",
+	"Fixes signing in after Apple’s change on January 1. Right emails were refused with error -20970.",
+	"If Apple turns Axolotl away again, it now says so, without using your account.",
 }
 
 func whatsNew(d *Data) []string {
