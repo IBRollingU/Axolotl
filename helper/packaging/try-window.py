@@ -38,13 +38,24 @@ try:
             until("the chooser closes", lambda: not chooser() or (u.PostMessageW(chooser(), 0x10, 0, 0), time.sleep(1), not chooser())[2]); time.sleep(3)  # it can miss the first ask while it is still opening
             assert window() == w, "the window was replaced"; print("ok   the window stayed")
         assert g.evaluate("document.body.classList.contains('win')"); g.click("[data-key=look]"); g.click("[data-key=christmas]"); g.click("[data-page=apps]"); time.sleep(3); shot("5-christmas")
-        u.ShowWindow(w, 6); until("minimizing stops the drawing", lambda: g.evaluate("document.hidden") and g.evaluate("document.body.classList.contains('rest')"))
-        u.ShowWindow(w, 9); until("and it comes back", lambda: not g.evaluate("document.hidden") and not g.evaluate("document.body.classList.contains('rest')")); time.sleep(2); shot("6-back")
         import plistlib, zipfile
         ipa = os.path.join(os.environ["TEMP"], "My App.ipa"); z = zipfile.ZipFile(ipa, "w")
         z.writestr("Payload/A.app/Info.plist", plistlib.dumps({"CFBundleIdentifier": "x.y", "CFBundleName": "Clicked", "CFBundleExecutable": "A", "CFBundleShortVersionString": "1", "CFBundleSupportedPlatforms": ["AppleTVOS"], "UIDeviceFamily": [3]})); z.writestr("Payload/A.app/A", b"x"); z.close()
         os.startfile(ipa)  # the same as a double-click
         until("a double-clicked app opens in Axolotl", lambda: "Clicked" in g.inner_text("dialog")); shot("7-clicked"); assert window() == w
+    # Asked without Playwright, which makes every page believe it is always visible.
+    from websockets.sync.client import connect
+    page = next(x for x in json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5)) if x["type"] == "page" and ":5176" in x["url"])
+    with connect(page["webSocketDebuggerUrl"]) as c:
+        def js(x):
+            c.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": x, "returnByValue": True}}))
+            while True:
+                m = json.loads(c.recv(timeout=10))
+                if m.get("id") == 1: return m["result"]["result"].get("value")
+        print("before:", js("document.visibilityState + ' ' + document.hasFocus()"))
+        u.ShowWindow(w, 6); until("minimizing stops the drawing", lambda: js("document.hidden") and js("document.body.classList.contains('rest')"))
+        u.ShowWindow(w, 9); until("and it comes back", lambda: not js("document.hidden")); time.sleep(2); shot("6-back")
+        print("after:", js("document.visibilityState + ' ' + document.hasFocus()"))
     def off():
         return "Axolotl.exe" not in subprocess.run(["tasklist", "/fi", "imagename eq Axolotl.exe"], capture_output=True, text=True).stdout
     assert not off(), "the check can't see Axolotl running"

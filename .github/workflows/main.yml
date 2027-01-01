@@ -231,7 +231,7 @@ jobs:
       - name: Update Axolotl like a person would
         working-directory: helper
         run: |
-          pip install -q "pillow==11.3.0" "playwright==1.55.0"
+          pip install -q "pillow==11.3.0" "playwright==1.55.0" "websockets==15.0.1"
           for v in 0.0.1 0.0.2; do go build -ldflags "-H windowsgui -X main.version=$v -X main.githubAPI=http://127.0.0.1:6001 -X main.updateRepo=a/b" -o "../try-$v.exe" .; done
           cd .. && PYTHONIOENCODING=utf-8 python -u helper/packaging/try-update.py try-0.0.1.exe try-0.0.2.exe
           (cd helper && go build -ldflags "-H windowsgui -X main.version=0.0.2 -X main.windowArgs=--remote-debugging-port=9222" -o ../try-window.exe .)
