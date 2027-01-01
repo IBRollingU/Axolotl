@@ -74,6 +74,7 @@ type Data struct {
 	Grid         bool                 `json:"grid,omitempty"`       // apps as icons, not rows
 	NoIntro      bool                 `json:"noIntro,omitempty"`    // no opening animation
 	Still        bool                 `json:"still,omitempty"`      // no moving background
+	Icons        int                  `json:"icons,omitempty"`      // 1 once missedIcons has run
 	Background   bool                 `json:"background,omitempty"` // starts at login and stays when the window closes
 	Paid         bool                 `json:"paid,omitempty"`
 	NoRemote     map[string]bool      `json:"noRemote,omitempty"` // regenerate / add / remove switched off for the website

@@ -1,7 +1,8 @@
 package main
 
 // App icons. Apple stores them in its own kind of PNG that most browsers can't show, so they're converted.
-// Apple TV icons live in a different format; those apps get a coloured tile with their first letter.
+// Apple TV icons live in a different format, which tvicon.go reads. An app with no readable icon gets a coloured
+// tile with its first letter.
 
 import (
 	"archive/zip"
@@ -50,6 +51,9 @@ func saveIcon(id, ipa string) {
 		}
 	}
 	if best == nil {
+		best = tvIcon(z)
+	}
+	if best == nil {
 		os.Remove(iconFile(id))
 		return
 	}
@@ -57,6 +61,24 @@ func saveIcon(id, ipa string) {
 	if png.Encode(&out, best) == nil {
 		os.WriteFile(iconFile(id), out.Bytes(), 0o600)
 	}
+}
+
+// missedIcons goes back once for apps added before Axolotl could read Apple TV icons.
+func missedIcons() {
+	var todo []App
+	store.read(func(d *Data) {
+		for _, a := range d.Apps {
+			if d.Icons < 1 {
+				todo = append(todo, *a)
+			}
+		}
+	})
+	for _, a := range todo {
+		if _, err := os.Stat(iconFile(a.ID)); err != nil && a.File != "" {
+			saveIcon(a.ID, a.File)
+		}
+	}
+	store.edit(func(d *Data) { d.Icons = 1 })
 }
 
 var errIcon = errors.New("not a readable icon")

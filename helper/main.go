@@ -86,6 +86,7 @@ func main() {
 	adoptID()
 	clearTmp()
 	tidy()
+	go missedIcons()
 	go serve(l)
 	startMenu()
 	go careLoop()
