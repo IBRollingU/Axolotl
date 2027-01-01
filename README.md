@@ -103,6 +103,10 @@ Don't keep trying, since Apple can lock your account. Update Axolotl first, then
 
 Big apps are slow. Some are close to 1 GB and have to be downloaded, signed and sent to your device. Renewing is much faster.
 
+**It says my email or password is wrong, but it isn't**
+
+Use **Show password** to check what you typed. If it's right, click **Remove** under the sign-in form and sign in once more. That clears the account from this computer and starts fresh. It doesn't touch your other computers. Don't keep retrying, or Apple may lock the account.
+
 **It feels slow**
 
 Turn on **Simple graphics** in **Settings > General**, or pick the Midnight theme.

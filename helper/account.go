@@ -134,6 +134,7 @@ func (s *SignIn) attempt(turn int, email, password string, try int) {
 			s.set("code", "", "")
 		}
 	}
+	dropOldIDs()
 	r, err := startEngine(ctx, seen, "account", "login", "-u", email)
 	close(ready)
 	if err != nil {
@@ -248,6 +249,60 @@ func signOut() error {
 		}
 	})
 	signIn.set("", "", "")
+	return nil
+}
+
+// dropOldIDs removes computer IDs made without a serial number, which is how they were made before Apple's change
+// in December 2026. Apple may refuse them with an error that reads like a wrong email. Only when nobody is signed
+// in, because a working session depends on its ID.
+func dropOldIDs() {
+	free := false
+	store.read(func(d *Data) { free = d.AppleID == "" || d.Guard.Stop == "signin" })
+	if !free {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(home, "engine", "PlumeImpactor", "anisette", "*", "state.plist"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && !strings.Contains(string(b), "<key>serial</key>") {
+			os.RemoveAll(filepath.Dir(f))
+			log.Print("computer ID: removed one from before Apple's change")
+		}
+	}
+}
+
+// removeAccount takes everything about the Apple ID off this computer, including the computer's ID, so the next
+// sign-in starts like the first one. It works when nobody is signed in too. The count of refused passwords stays,
+// or this would be a way around the wait that keeps accounts from being locked. The signing key stays as well:
+// without it every app would need a new certificate, and there are only a few.
+func removeAccount() error {
+	busy := false
+	store.read(func(d *Data) {
+		for _, a := range d.Apps {
+			busy = busy || a.Running
+		}
+	})
+	if busy || !appleTurn.TryLock() {
+		return problem("input", "Axolotl is talking to Apple. Wait until it’s finished, then try again.")
+	}
+	defer appleTurn.Unlock()
+	f := filepath.Join(home, "engine", "PlumeImpactor", "accounts.json")
+	if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	store.edit(func(d *Data) {
+		d.AppleID, d.Paid, d.Team, d.Teams, d.TeamsAt, d.TeamWatch = "", false, "", nil, time.Time{}, time.Time{}
+		if d.Guard.Stop == "signin" {
+			d.Guard.Stop, d.Guard.Why = "", ""
+		}
+		for _, a := range d.Apps { // signed afresh after the next sign-in
+			a.Installed, a.Moving = false, false
+		}
+	})
+	until, pauses := time.Time{}, 0
+	store.read(func(d *Data) { until, pauses = d.Guard.Until, d.Guard.Pauses })
+	forgetID("")
+	store.edit(func(d *Data) { d.Guard.Until, d.Guard.Pauses = until, pauses }) // a pause Apple asked for still counts
+	store.event("Removed the Apple ID from this computer")
 	return nil
 }
 

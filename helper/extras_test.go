@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReportHidesWhoItIsAbout(t *testing.T) {
@@ -71,5 +72,46 @@ func TestOpeningAFileAndGoingBack(t *testing.T) {
 	removeApp(id)
 	if l, _ := os.ReadDir(filepath.Join(home, "apps")); len(l) != 0 {
 		t.Fatal("left files behind", len(l))
+	}
+}
+
+func TestRemovingAnAccountCompletely(t *testing.T) {
+	setup(t)
+	login(t)
+	dir := filepath.Join(home, "engine", "PlumeImpactor")
+	state := func(name, s string) string {
+		f := filepath.Join(dir, "anisette", name, "state.plist")
+		os.MkdirAll(filepath.Dir(f), 0o700)
+		os.WriteFile(f, []byte(s), 0o600)
+		return f
+	}
+	there := func(f string) bool { _, err := os.Stat(f); return err == nil }
+	old, now := state("a", "<dict></dict>"), state("b", "<key>serial</key><string>C</string>")
+	if dropOldIDs(); !there(old) {
+		t.Fatal("took the ID from a working session")
+	}
+	store.edit(func(d *Data) { d.Guard.Stop = "signin" })
+	if dropOldIDs(); there(old) || !there(now) {
+		t.Fatal("wrong ID removed")
+	}
+	key := filepath.Join(dir, "keys.pem")
+	os.WriteFile(key, []byte("k"), 0o600)
+	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte("{}"), 0o600)
+	wait := time.Now().Add(time.Hour)
+	store.edit(func(d *Data) {
+		d.Guard.BadTries, d.Guard.Until = []time.Time{time.Now(), time.Now(), time.Now()}, wait
+		d.Apps = []*App{{ID: "a1", Name: "One", Installed: true}}
+	})
+	for range 2 { // the second time nobody is signed in
+		if err := removeAccount(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := store.d
+	if d.AppleID != "" || d.Guard.Stop != "" || there(now) || there(filepath.Join(dir, "accounts.json")) || len(d.Apps) != 1 || d.Apps[0].Installed {
+		t.Fatalf("left something: %+v", d.Guard)
+	}
+	if !there(key) || len(d.Guard.BadTries) != 3 || !d.Guard.Until.Equal(wait) {
+		t.Fatal("removed too much")
 	}
 }

@@ -66,7 +66,7 @@ var problems = []struct {
 	{regexp.MustCompile(`SRP error (403|503)\b`), "blocked", "Apple turned the sign-in away before looking at your password, so your password isn’t the problem. Don’t keep trying. Check for a new version of Axolotl in Settings."},
 	{regexp.MustCompile(`-20209|-20751|account (has been |is )?locked|locked for security`), "locked", msgLocked},
 	{regexp.MustCompile(`-20970`), "email", "Apple didn’t accept that Apple ID. Check the spelling. If the same email works at account.apple.com, don’t keep trying: Apple may have changed something, so check for a new version of Axolotl in Settings."},
-	{regexp.MustCompile(`-20101|-20283|-22406|Your Apple (ID|Account) or password`), "password", "Apple didn’t accept that email or password. Check it at account.apple.com before trying again."},
+	{regexp.MustCompile(`-20101|-20283|-22406|Your Apple (ID|Account) or password`), "password", "Apple didn’t accept that email or password. Press Show password and check every letter, because keyboards can type symbols differently. Then try once more."},
 	{regexp.MustCompile(`Bad 2FA code|-21669`), "code", "That code wasn’t right. Start again and Apple will send a new one."},
 	{regexp.MustCompile(`-29003|(?i)anisette`), "server", "Something went wrong while making this computer’s ID. Wait a minute, then try again."},
 	{regexp.MustCompile(`team_unavailable`), "team", "Apple says the developer account Axolotl was using isn’t active any more. Choose another one in Settings, Account."},
@@ -84,10 +84,15 @@ var problems = []struct {
 	{regexp.MustCompile(`(?i)dns error|error sending request|failed to lookup`), "offline", "Couldn’t reach Apple. Check the internet connection."},
 }
 
+var srpRe = regexp.MustCompile(`SRP error (-?\d+)`)
+
 // explain turns what the signing engine said into something a person can act on.
 func explain(out string) *Problem {
 	for _, p := range problems {
 		if p.re.MatchString(out) {
+			if m := srpRe.FindStringSubmatch(out); m != nil && (p.kind == "email" || p.kind == "password" || p.kind == "blocked") {
+				return problem(p.kind, p.msg+" ("+m[1]+")") // the number tells which of these it really was
+			}
 			return problem(p.kind, p.msg)
 		}
 	}
