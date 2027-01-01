@@ -211,9 +211,7 @@ func withApple(f func() (string, error)) (string, error) {
 	switch kind {
 	case "", "locked", "signin", "busy", "server":
 		store.edit(func(d *Data) {
-			if d.Guard.saw(kind, time.Now()); kind == "locked" {
-				d.Guard.lock(d.AppleID)
-			}
+			d.Guard.saw(kind, time.Now())
 		})
 	default:
 		store.edit(func(d *Data) { d.Guard.LastApple = time.Now() })

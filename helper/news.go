@@ -4,7 +4,7 @@ package main
 
 var news = []string{
 	"Fixes signing in after Apple’s change on January 1. Right emails were refused with error -20970.",
-	"If Apple says one email is locked, you can still sign in with another. A typo no longer locks you out.",
+	"A typo no longer blocks the right email. You get 3 tries for each email before Axolotl asks you to wait.",
 	"If Apple turns Axolotl away again, it now says so, without using your account.",
 }
 

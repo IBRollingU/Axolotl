@@ -198,14 +198,17 @@ func (s *SignIn) attempt(turn int, email, password string, try int) {
 		p = problem("slow", "That took too long, so the sign-in was stopped. Nothing was tried again.")
 	}
 	store.edit(func(d *Data) {
+		switch p.Kind {
+		case "password", "code", "email", "refused", "blocked", "sms", "locked":
+			d.Guard.refused(email, time.Now())
+		}
 		if p.Kind != "locked" {
 			d.Guard.saw(p.Kind, time.Now())
 			return
 		}
 		p = problem("locked", lockedMsg(email))
 		d.Guard.LastApple = time.Now()
-		d.Guard.lock(email)
-		if strings.EqualFold(email, d.AppleID) { // the one that's signed in: stop everything
+		if strings.EqualFold(email, d.AppleID) { // the one that's signed in: renewing stops too
 			d.Guard.saw("locked", time.Now())
 		}
 	})
@@ -254,7 +257,7 @@ func signOut() error {
 		}
 	}
 	store.edit(func(d *Data) {
-		d.Guard.leave(d.AppleID)
+		d.Guard.leave()
 		d.AppleID, d.Paid = "", false
 	})
 	signIn.set("", "", "")
@@ -299,7 +302,7 @@ func removeAccount() error {
 		return err
 	}
 	store.edit(func(d *Data) {
-		d.Guard.leave(d.AppleID)
+		d.Guard.leave()
 		d.AppleID, d.Paid, d.Team, d.Teams, d.TeamsAt, d.TeamWatch = "", false, "", nil, time.Time{}, time.Time{}
 		for _, a := range d.Apps { // signed afresh after the next sign-in
 			a.Installed, a.Moving = false, false

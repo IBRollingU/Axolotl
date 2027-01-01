@@ -4,7 +4,7 @@ package main
 // sign-ins, retry loops and identities shared by strangers, so Axolotl never does those things:
 //
 //   - It signs in only when the person presses Sign in, once per press. It never retries a password.
-//   - Three refused passwords in an hour and it makes the person wait, before Apple does.
+//   - Three refused tries for one address in an hour and it makes the person wait, before Apple does.
 //   - If Apple says an account is locked or asks for a new sign-in, everything stops until the person acts.
 //   - If Apple is busy, it waits 1 hour, then 2, 4, 8, up to a day.
 //   - Requests go one at a time, with a gap between them.
@@ -20,32 +20,38 @@ import (
 )
 
 type Guard struct {
-	Stop      string      `json:"stop,omitempty"` // "locked" or "signin": waits for the person
-	Why       string      `json:"why,omitempty"`
-	Since     time.Time   `json:"since,omitempty"`
-	Until     time.Time   `json:"until,omitempty"` // a pause that ends by itself
-	Pauses    int         `json:"pauses,omitempty"`
-	BadTries  []time.Time `json:"badTries,omitempty"`
-	LastApple time.Time   `json:"lastApple,omitempty"`
-	// Addresses Apple said are locked, when they aren't the one signed in. A mistyped address can be somebody
-	// else's, so it must never keep another one out.
-	Locked []string `json:"locked,omitempty"`
+	Stop      string    `json:"stop,omitempty"` // "locked" or "signin": waits for the person
+	Why       string    `json:"why,omitempty"`
+	Since     time.Time `json:"since,omitempty"`
+	Until     time.Time `json:"until,omitempty"` // a pause that ends by itself
+	Pauses    int       `json:"pauses,omitempty"`
+	LastApple time.Time `json:"lastApple,omitempty"`
+	// Refused tries for each address, because Apple counts them that way too. A typo never uses up the tries of
+	// the right one.
+	Tries map[string][]time.Time `json:"tries,omitempty"`
 }
 
-func (g *Guard) lockedFor(email string) bool {
-	for _, x := range g.Locked {
-		if strings.EqualFold(x, email) {
-			return true
+// recent is how often Apple refused this address in the last hour. Older tries are forgotten.
+func (g *Guard) recent(email string, now time.Time) []time.Time {
+	keep := []time.Time{}
+	for _, t := range g.Tries[strings.ToLower(email)] {
+		if now.Sub(t) < time.Hour {
+			keep = append(keep, t)
 		}
 	}
-	return false
+	return keep
 }
 
-// lock remembers that Apple locked this address.
-func (g *Guard) lock(email string) {
-	if email != "" && !g.lockedFor(email) {
-		g.Locked = append(g.Locked, email)
+// refused counts a try that Apple turned down.
+func (g *Guard) refused(email string, now time.Time) {
+	all := map[string][]time.Time{}
+	for k := range g.Tries {
+		if l := g.recent(k, now); len(l) > 0 {
+			all[k] = l
+		}
 	}
+	all[strings.ToLower(email)] = append(g.recent(email, now), now)
+	g.Tries = all
 }
 
 const (
@@ -73,7 +79,7 @@ func kindOf(err error) string {
 
 // lockedMsg names the address, because the one that's locked may be a typo and not the person's own.
 func lockedMsg(email string) string {
-	return "Apple says " + maskEmail(email) + " is locked. If that isn’t your email, type the right one. If it is, unlock it at iforgot.apple.com, then press “I’ve unlocked it”."
+	return "Apple says " + maskEmail(email) + " is locked. If that isn’t your email, type the right one. If it is, unlock it at iforgot.apple.com first, then sign in again."
 }
 
 const (
@@ -151,21 +157,11 @@ func (g *Guard) allowed(now time.Time) error {
 }
 
 func (g *Guard) maySignIn(email string, now time.Time) error {
-	if g.lockedFor(email) {
-		return problem("locked", lockedMsg(email))
-	}
 	if now.Before(g.Until) && !strings.HasPrefix(g.Why, "Your sign-in server") { // a server hiccup is no reason to keep someone out
 		return problem("busy", g.Why+" Next try: "+g.Until.Local().Format("Mon 15:04")+".")
 	}
-	recent := g.BadTries[:0:0]
-	for _, t := range g.BadTries {
-		if now.Sub(t) < time.Hour {
-			recent = append(recent, t)
-		}
-	}
-	g.BadTries = recent
-	if len(recent) >= maxBadTries {
-		return problem("wait", "Apple refused the last 3 tries, and more could lock the account. Check the password at account.apple.com, then try again after "+recent[0].Add(time.Hour).Local().Format("15:04")+".")
+	if l := g.recent(email, now); len(l) >= maxBadTries {
+		return problem("wait", "Apple refused "+maskEmail(email)+" 3 times, and more tries could lock the account. Check it at account.apple.com, then try again after "+l[0].Add(time.Hour).Local().Format("15:04")+".")
 	}
 	return nil
 }
@@ -175,13 +171,11 @@ func (g *Guard) saw(kind string, now time.Time) {
 	g.LastApple = now
 	switch kind {
 	case "":
-		*g = Guard{LastApple: now, Locked: g.Locked}
+		*g = Guard{LastApple: now}
 	case "locked":
 		g.Stop, g.Why, g.Since = "locked", msgLocked, now
 	case "signin":
 		g.Stop, g.Why, g.Since = "signin", msgSignIn, now
-	case "password", "code", "email", "refused", "blocked", "sms":
-		g.BadTries = append(g.BadTries, now)
 	case "busy", "server":
 		wait := time.Hour << min(g.Pauses, 5)
 		if wait > 24*time.Hour {
@@ -236,9 +230,4 @@ func (d *Data) signInServer() string {
 }
 
 // leave is for when an account is taken off this computer: what was said about it no longer stops anyone else.
-func (g *Guard) leave(email string) {
-	if g.Stop == "locked" {
-		g.lock(email)
-	}
-	g.Stop, g.Why = "", ""
-}
+func (g *Guard) leave() { g.Stop, g.Why = "", "" }

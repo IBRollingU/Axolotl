@@ -157,8 +157,10 @@ func TestWrongPasswordIsNeverRetried(t *testing.T) {
 		t.Fatalf("a fourth try within the hour was allowed: %v", err)
 	}
 	store.edit(func(d *Data) {
-		for i := range d.Guard.BadTries {
-			d.Guard.BadTries[i] = time.Now().Add(-61 * time.Minute)
+		for _, l := range d.Guard.Tries {
+			for i := range l {
+				l[i] = time.Now().Add(-61 * time.Minute)
+			}
 		}
 	})
 	login(t)
@@ -186,8 +188,8 @@ func TestLockedStopsEverything(t *testing.T) {
 	if n != 1 || calls("sign-rsd") != 1 {
 		t.Fatalf("kept contacting Apple after a lock: %d then %d", n, calls("sign-rsd"))
 	}
-	if err := signIn.start("me@example.com", "right password"); kindOf(err) != "locked" {
-		t.Fatal("sign-in allowed while locked")
+	if store.d.Guard.Stop != "locked" || store.d.Guard.maySignIn("me@example.com", time.Now()) != nil {
+		t.Fatal("a lock should stop renewing, and not the person")
 	}
 }
 

@@ -99,7 +99,7 @@ func TestRemovingAnAccountCompletely(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte("{}"), 0o600)
 	wait := time.Now().Add(time.Hour)
 	store.edit(func(d *Data) {
-		d.Guard.BadTries, d.Guard.Until = []time.Time{time.Now(), time.Now(), time.Now()}, wait
+		d.Guard.Tries, d.Guard.Until = map[string][]time.Time{"x@y.z": {time.Now(), time.Now(), time.Now()}}, wait
 		d.Apps = []*App{{ID: "a1", Name: "One", Installed: true}}
 	})
 	for range 2 { // the second time nobody is signed in
@@ -111,7 +111,7 @@ func TestRemovingAnAccountCompletely(t *testing.T) {
 	if d.AppleID != "" || d.Guard.Stop != "" || there(now) || there(filepath.Join(dir, "accounts.json")) || len(d.Apps) != 1 || d.Apps[0].Installed {
 		t.Fatalf("left something: %+v", d.Guard)
 	}
-	if !there(key) || len(d.Guard.BadTries) != 3 || !d.Guard.Until.Equal(wait) {
+	if !there(key) || len(d.Guard.Tries["x@y.z"]) != 3 || !d.Guard.Until.Equal(wait) {
 		t.Fatal("removed too much")
 	}
 }
@@ -119,21 +119,30 @@ func TestRemovingAnAccountCompletely(t *testing.T) {
 // Somebody typed the wrong email, Apple said that one is locked, and Axolotl then refused the right one too.
 func TestALockOnATypoKeepsNobodyElseOut(t *testing.T) {
 	setup(t)
-	store.edit(func(d *Data) { d.Guard.lock("Typo@icloud.com") })
-	try := func(email string) string { return kindOf(store.d.Guard.maySignIn(email, time.Now())) }
-	if try("typo@icloud.com") != "locked" || store.d.Guard.maySignIn("right@icloud.com", time.Now()) != nil || store.d.Guard.allowed(time.Now()) != nil {
-		t.Fatal("the lock is on the wrong address")
+	now := time.Now()
+	try := func(email string, at time.Time) string { return kindOf(store.d.Guard.maySignIn(email, at)) }
+	blocked := func(email string, at time.Time) bool { return store.d.Guard.maySignIn(email, at) != nil }
+	mode("locked")
+	for n := range 3 {
+		if blocked("typo@icloud.com", now) {
+			t.Fatalf("kept out after %d tries", n)
+		}
+		if err := signIn.start("Typo@icloud.com", "x"); err != nil {
+			t.Fatal(err)
+		}
+		for signIn.view()["stage"] != "failed" {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if v := signIn.view(); v["kind"] != "locked" || !strings.Contains(v["error"].(string), "Ty••@icloud.com") {
+			t.Fatal(v)
+		}
 	}
-	if m := lockedMsg("typo@icloud.com"); !strings.Contains(m, "ty••@icloud.com") {
-		t.Fatal(m)
-	}
-	login(t) // the right one works, and stays working
-	if store.d.AppleID == "" || store.d.Guard.Stop != "" || try("typo@icloud.com") != "locked" {
+	if now = time.Now(); try("typo@icloud.com", now) != "wait" || blocked("right@icloud.com", now) || blocked("typo@icloud.com", now.Add(61*time.Minute)) || store.d.Guard.allowed(now) != nil {
 		t.Fatalf("%+v", store.d.Guard)
 	}
-	store.edit(func(d *Data) { d.Guard.saw("locked", time.Now()) }) // now the signed-in one is locked: taken off, it keeps its lock
-	was := store.d.AppleID
-	if err := removeAccount(); err != nil || try(was) != "locked" || store.d.Guard.maySignIn("other@icloud.com", time.Now()) != nil {
-		t.Fatal("lock lost or spread", err)
+	mode("")
+	login(t) // the right one works, and stays working
+	if store.d.AppleID == "" || store.d.Guard.Stop != "" {
+		t.Fatalf("%+v", store.d.Guard)
 	}
 }
