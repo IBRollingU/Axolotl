@@ -689,3 +689,29 @@ func goBack(id string) error {
 	askFor(id, opts{})
 	return nil
 }
+
+// installAgain puts an app that's already here on more devices, without looking for its file again.
+func installAgain(id, devices string) error {
+	a, ok := store.app(id)
+	if !ok {
+		return problem("input", "That app isn’t here any more.")
+	}
+	for _, dev := range strings.Split(devices, ",") {
+		f := newFile()
+		if err := copyFile(a.File, f, 0o600); err != nil {
+			return problem("file", "The app’s file couldn’t be copied. Check there’s enough space.")
+		}
+		n, err := addApp(f, a.SourceURL, dev)
+		if err != nil {
+			return err
+		}
+		store.edit(func(d *Data) {
+			if x := d.app(n.ID); x != nil && a.Origin != nil && x.ID != id {
+				o := *a.Origin
+				x.Origin, x.AutoUpdate = &o, a.AutoUpdate
+			}
+		})
+		askFor(n.ID, opts{})
+	}
+	return nil
+}

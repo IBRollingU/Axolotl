@@ -48,6 +48,9 @@ func multicastFrom(fd uintptr, a [4]byte) {
 
 func phonePlugged() bool { return false }
 
+func appleAppHere() bool        { return true }
+func installPhoneDriver() error { return nil }
+
 func openAppleDevices() {}
 
 func swapWindow() {}

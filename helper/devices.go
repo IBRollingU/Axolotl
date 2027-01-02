@@ -150,9 +150,12 @@ func scanCable() {
 	}()
 	out, err := engine(20*time.Second, nil, "device-id")
 	if err != nil || !usbRe.MatchString(out) {
-		trouble = unseen(phonePlugged(), appleUSB())
+		plugged, running := phonePlugged(), appleUSB()
+		trouble = unseen(plugged, running)
+		lookAtPhones(plugged, running, appleAppHere, openAppleDevices)
 		return // nothing plugged in, or Apple’s USB part isn’t there
 	}
+	lookAtPhones(true, true, nil, nil)
 	for _, m := range usbRe.FindAllStringSubmatch(out, -1) {
 		known := false
 		store.edit(func(d *Data) {
@@ -185,7 +188,7 @@ func unseen(plugged, running bool) string {
 	case !plugged:
 		return ""
 	case !running:
-		return "Your device is plugged in, but the Apple Devices app isn’t open. Open it and leave it open while you add your device."
+		return "Your device is plugged in, but Windows can’t talk to it yet. It needs Apple’s driver, or the Apple Devices app open."
 	}
 	return "Your device is plugged in, but not ready yet. Unlock it and press Trust. If nothing appears on it, unplug it and plug it back in."
 }

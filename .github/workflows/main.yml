@@ -240,8 +240,22 @@ jobs:
         if: always()
         with: { name: pictures, path: shots/ }
 
+  phones:
+    needs: check
+    runs-on: windows-2025
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - name: Install Apple's iPhone driver like a person would
+        working-directory: helper
+        run: |
+          go build -o ../try.exe .
+          ../try.exe --home "$RUNNER_TEMP/axolotl" --try-phones
+
   publish:
-    needs: [check, windows, mac, update, signin]
+    needs: [check, windows, mac, update, signin, phones]
     if: github.ref == 'refs/heads/main' # a test run on another branch never releases anything
     runs-on: ubuntu-24.04
     permissions:

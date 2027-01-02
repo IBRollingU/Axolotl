@@ -53,7 +53,7 @@ The warnings show up because the app isn't signed with a paid certificate.
 1. Sign in with your Apple ID and type the code Apple sends you. A spare Apple ID is a good idea.
 2. Add your device.
    - **Apple TV:** open **Settings > Remotes and Devices > Remote App and Devices** and stay on that screen. Pick the TV in Axolotl and type the code it shows.
-   - **iPhone / iPad:** plug it in, unlock it and tap **Trust**. On Windows you also need Apple's free Apple Devices app open.
+   - **iPhone / iPad:** plug it in, unlock it and tap **Trust**. On Windows, Axolotl offers to install Apple's driver if it's missing.
 3. Click **Add App** and choose your app. Apple TV apps and iPhone apps are separate files, so grab the right one.
 4. Open Axolotl every 3 days so it can renew your apps, or turn on **Run in the background** in Settings.
 
@@ -94,6 +94,14 @@ It ran out. Turn the device on, open the app's page in Axolotl and click **Regen
 **It can't find my Apple TV**
 
 Make sure both are on the same network and the TV is awake. VPNs can get in the way.
+
+**It can't find my iPhone on Windows**
+
+Windows can show an iPhone by itself, but Axolotl needs Apple's driver to talk to it. Plug the iPhone in and click **Install** when Axolotl asks. Then unlock the iPhone and tap **Trust**. Still nothing? Unplug it and plug it back in.
+
+**The app won't open on my iPhone**
+
+Turn on **Settings > Privacy & Security > Developer Mode** and restart. If it says Untrusted Developer, go to **Settings > General > VPN & Device Management**, tap your Apple ID and then **Trust**. Apple asks for this with every sideloaded app, and a paid account doesn't change it.
 
 **Sign-in fails**
 

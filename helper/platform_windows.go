@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"flag"
@@ -181,6 +182,38 @@ func openAppleDevices() {
 	if err := c.Run(); err != nil {
 		log.Printf("Apple Devices: %v", err)
 	}
+}
+
+// appleAppHere says whether Apple Devices or iTunes is installed.
+func appleAppHere() bool {
+	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
+		`if(Get-StartApps | Where-Object {$_.Name -eq 'Apple Devices' -or $_.Name -eq 'iTunes'}){'yes'}`)
+	quiet(c)
+	b, err := c.Output()
+	return err != nil || strings.Contains(string(b), "yes") // when in doubt, don't offer to install anything
+}
+
+// installPhoneDriver gets Apple's driver and service. Windows asks for permission itself.
+func installPhoneDriver() error {
+	winget, err := exec.LookPath("winget")
+	if err != nil {
+		openAppleDevices()
+		return problem("driver", "This Windows can’t install it by itself. Get Apple Devices from the Microsoft Store page that just opened, then open it once.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, winget, "install", "--exact", "--id", "Apple.AppleMobileDeviceSupport", "--source", "winget",
+		"--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
+	quiet(c)
+	out, err := c.CombinedOutput()
+	if waitForUSB(40 * time.Second) {
+		return nil
+	}
+	log.Printf("Apple's driver: %v %s", err, tail(strings.TrimSpace(string(out)), 900))
+	if err == nil {
+		return problem("driver", "Apple’s driver is installed, but it hasn’t started. Restart your computer, then plug your device in again.")
+	}
+	return problem("driver", "Apple’s driver wasn’t installed. When Windows asks for permission, press Yes. You can also get the Apple Devices app from the Microsoft Store.")
 }
 
 func chooseProject() string { return "" }

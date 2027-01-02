@@ -59,3 +59,23 @@ func TestPluggedInButNotSeenIsExplained(t *testing.T) {
 		t.Fatal("wrong advice")
 	}
 }
+
+func TestPhoneDriverIsOfferedOnlyWhenItIsMissing(t *testing.T) {
+	setPhones("", "")
+	phones.opened = false
+	opens := 0
+	look := func(plugged, running, app bool) string {
+		lookAtPhones(plugged, running, func() bool { return app }, func() { opens++ })
+		return phonesView()["stage"]
+	}
+	if look(false, false, false) != "" || look(true, false, false) != "missing" || look(true, true, false) != "" {
+		t.Fatal("offered at the wrong time")
+	}
+	if look(true, false, true) != "closed" || look(true, false, true) != "closed" || opens != 1 {
+		t.Fatalf("Apple's app was opened %d times", opens)
+	}
+	setPhones("failed", "why")
+	if look(true, false, false) != "failed" || look(false, false, false) != "failed" || look(true, true, false) != "" {
+		t.Fatal("the reason disappeared, or stayed too long")
+	}
+}

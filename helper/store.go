@@ -82,6 +82,7 @@ type Data struct {
 	Icons        int                  `json:"icons,omitempty"`      // 1 once missedIcons has run
 	Simple       string               `json:"simple,omitempty"`     // simple graphics: "" decides by itself, "on" or "off"
 	News         string               `json:"news,omitempty"`       // the newest version whose news was shown
+	PhoneTip     bool                 `json:"phoneTip,omitempty"`   // knows about Developer Mode
 	Background   bool                 `json:"background,omitempty"` // starts at login and stays when the window closes
 	Paid         bool                 `json:"paid,omitempty"`
 	Team         string               `json:"team,omitempty"` // the Apple team apps are signed for

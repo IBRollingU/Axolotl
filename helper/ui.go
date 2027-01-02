@@ -216,6 +216,9 @@ func handler() http.Handler {
 		}
 		return nil
 	})
+	act("phones/install", func(q map[string]string) error { return setUpPhones() })
+	act("phones/tip", func(q map[string]string) error { store.edit(func(d *Data) { d.PhoneTip = true }); return nil })
+	act("again", func(q map[string]string) error { return installAgain(q["id"], q["device"]) })
 	act("apple-devices", func(q map[string]string) error { go openAppleDevices(); return nil })
 	act("theme", func(q map[string]string) error {
 		if t := q["theme"]; t != "" && !contains(themes, t) {
@@ -506,7 +509,7 @@ func state() map[string]any {
 	out["update"] = map[string]any{"version": update.Version, "page": update.Page, "stage": update.Stage, "error": update.Error, "note": update.Note, "can": update.url != "", "drag": osName == "Mac"}
 	update.Unlock()
 	cable.Lock()
-	out["cable"] = cable.trouble
+	out["cable"], out["phones"] = cable.trouble, phonesView()
 	cable.Unlock()
 	store.read(func(d *Data) {
 		apps, devs := []any{}, []any{}
@@ -543,6 +546,12 @@ func state() map[string]any {
 		}
 		if !first.IsZero() {
 			first = first.Add(week)
+		}
+		out["phoneTip"] = false
+		for _, a := range d.Apps {
+			if a.Platform == "iOS" && a.Installed && !d.PhoneTip {
+				out["phoneTip"] = true
+			}
 		}
 		out["idFree"], out["library"] = ms(first), append([]Saved{}, d.Library...)
 		events := d.Events

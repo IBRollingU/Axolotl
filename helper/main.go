@@ -32,6 +32,7 @@ func main() {
 	test := flag.Bool("allow-local-http", false, "for tests only")
 	window := flag.Bool("window", false, "only show the window; Axolotl uses this itself")
 	try := flag.Bool("try-id", false, "used by the build to check the computer ID works")
+	tryPhones := flag.Bool("try-phones", false, "used by the build to check Apple's driver installs")
 	updated := flag.Bool("updated", false, "started by the version this one replaces")
 	flag.Parse()
 	allowLocalHTTP = *test
@@ -41,6 +42,12 @@ func main() {
 		home = dataDir()
 	}
 	home, _ = filepath.Abs(home)
+	if *tryPhones {
+		if err := installPhoneDriver(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *try {
 		os.MkdirAll(home, 0o700)
 		os.Exit(tryID(flag.Args()))
@@ -104,6 +111,7 @@ func main() {
 	go careLoop()
 	go siteLoop()
 	go scanLoop()
+	go phoneLoop()
 	if *updated {
 		log.Print("update: finished")
 		swapWindow()
