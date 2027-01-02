@@ -9,6 +9,7 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>VERSION</string>
 <key>CFBundleVersion</key><string>VERSION</string>
+<key>NSHumanReadableCopyright</key><string>© 2027 IBRollingU</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>LSUIElement</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Axolotl finds your Apple TV on your home network and installs apps on it.</string>
