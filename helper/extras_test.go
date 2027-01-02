@@ -17,11 +17,11 @@ func TestReportHidesWhoItIsAbout(t *testing.T) {
 		d.Apps = []*App{{Name: "Yattee", Version: "2.0", Platform: "iOS", LastResult: "failed", ErrorKind: "away", LastError: "Couldn’t find Sam's iPhone."}}
 	})
 	os.WriteFile(filepath.Join(home, "axolotl.log"), []byte(`2027/01/01 10:00:00 engine failed for sa•••@icloud.com other@x.org
-C:\Users\Delano\AppData\x /Users/sam/Library/y 192.168.1.20 aa:bb:cc:dd:ee:ff
+C:\Users\IBRollingU\AppData\x /Users/sam/Library/y 192.168.1.20 aa:bb:cc:dd:ee:ff
 team AB12CD34EF QQ11WW22EE device 00008110-000A1B2C3D4E5F60 1b4e28ba2fa111d2883f0016d3cca427 https://a.b/?token=secret Sam Jones
 `), 0o600)
 	r := helpReport()
-	for _, bad := range []string{"icloud", "x.org", "Delano", "/sam", "192.168", "aa:bb", "AB12CD34EF", "QQ11WW22EE", "00008110", "1b4e28", "secret", "Sam"} {
+	for _, bad := range []string{"icloud", "x.org", "IBRollingU", "/sam", "192.168", "aa:bb", "AB12CD34EF", "QQ11WW22EE", "00008110", "1b4e28", "secret", "Sam"} {
 		if strings.Contains(r, bad) {
 			t.Errorf("still says %q:\n%s", bad, r)
 		}
